@@ -1,6 +1,14 @@
 import './styles/tokens.css';
 import './styles/layout.css';
-import { computeDaySummary, normalizeDayOfYear, normalizeHour } from './solar/astronomy';
+import {
+  computeDaySummary,
+  daysInYear,
+  getCurrentYear,
+  normalizeDayOfYear,
+  normalizeHour,
+} from './solar/astronomy';
+import { findCityByName } from './solar/cities';
+import { getSolarTermDetents } from './solar/presets';
 import { HeliodonScene } from './scene/HeliodonScene';
 import { HeliodonUI, type AppState } from './ui/ControlPanel';
 
@@ -9,11 +17,21 @@ if (!appRoot) {
   throw new Error('Missing #app mount container');
 }
 
-// Initial state: Beijing (39.9 N), Summer Solstice (Jun 21), 10:30 AM (dramatic crisp shadow & clear angle wedge)
+const currentYear = getCurrentYear();
+const defaultCity = findCityByName('北京');
+const defaultTimeZone = defaultCity?.timeZone ?? 'Asia/Shanghai';
+const initialSummerDay =
+  getSolarTermDetents(currentYear, defaultTimeZone).find((t) => t.id === 'summer')?.dayOfYear ??
+  172;
+
+// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), current-year Summer Solstice, 10:30 AST
 const state: AppState = {
-  latitude: 39.9,
-  locationName: '北京',
-  dayOfYear: 172,
+  year: currentYear,
+  latitude: defaultCity?.lat ?? 39.9,
+  longitude: defaultCity?.lon ?? 116.41,
+  timeZone: defaultTimeZone,
+  locationName: defaultCity?.nameZh ?? '北京',
+  dayOfYear: initialSummerDay,
   solarHour: 10.5,
   cameraPreset: 'perspective',
   subjectMode: 'pavilion',
@@ -45,10 +63,14 @@ const ui = new HeliodonUI(appRoot, {
   onLatitudeInput(lat, snappedName) {
     tween.latitude = null;
     state.latitude = lat;
+    state.longitude = null;
+    state.timeZone = null;
     state.locationName = snappedName;
     sync();
   },
   onLatitudePreset(preset) {
+    state.longitude = null;
+    state.timeZone = null;
     state.locationName = preset.name;
     if (prefersReducedMotion()) {
       state.latitude = preset.latitude;
@@ -60,6 +82,8 @@ const ui = new HeliodonUI(appRoot, {
   },
   onCitySelect(city) {
     state.locationName = city.nameZh;
+    state.longitude = city.lon;
+    state.timeZone = city.timeZone ?? null;
     if (prefersReducedMotion()) {
       state.latitude = city.lat;
       tween.latitude = null;
@@ -124,7 +148,7 @@ const ui = new HeliodonUI(appRoot, {
       state.playMode = mode;
       // When starting daytime-only playback during nighttime, jump neatly to sunrise
       if (mode === 'day' && state.daytimeOnlyLoop) {
-        const summary = computeDaySummary(state.latitude, state.dayOfYear);
+        const summary = computeDaySummary(state.latitude, state.dayOfYear, state.year);
         if (
           summary.sunriseHour !== null &&
           summary.sunsetHour !== null &&
@@ -150,6 +174,7 @@ const scene = new HeliodonScene(ui.stageCanvasEl);
 
 function sync(): void {
   const pos = scene.syncState({
+    year: state.year,
     latitude: state.latitude,
     dayOfYear: state.dayOfYear,
     solarHour: state.solarHour,
@@ -183,12 +208,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + 7);
+    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + 7, state.year);
     sync();
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear - 7);
+    state.dayOfYear = normalizeDayOfYear(state.dayOfYear - 7, state.year);
     sync();
   } else if (e.key === '1') {
     state.cameraPreset = 'perspective';
@@ -227,15 +252,16 @@ function tick(now: number): void {
   }
 
   if (tween.dayOfYear !== null) {
-    // Shortest circular wrap across 365-day year
+    const yearLen = daysInYear(state.year);
+    const halfYear = yearLen / 2;
     let diff = tween.dayOfYear - state.dayOfYear;
-    if (diff > 182.5) diff -= 365;
-    if (diff < -182.5) diff += 365;
+    if (diff > halfYear) diff -= yearLen;
+    if (diff < -halfYear) diff += yearLen;
     if (Math.abs(diff) < 0.12) {
       state.dayOfYear = tween.dayOfYear;
       tween.dayOfYear = null;
     } else {
-      state.dayOfYear = normalizeDayOfYear(state.dayOfYear + diff * alpha);
+      state.dayOfYear = normalizeDayOfYear(state.dayOfYear + diff * alpha, state.year);
     }
     dirty = true;
   }
@@ -254,7 +280,7 @@ function tick(now: number): void {
   // Day / Year playback engine
   if (state.playMode === 'day') {
     const hoursPerSec = 2.6 * state.playSpeed;
-    const summary = computeDaySummary(state.latitude, state.dayOfYear);
+    const summary = computeDaySummary(state.latitude, state.dayOfYear, state.year);
 
     if (
       state.daytimeOnlyLoop &&
@@ -275,7 +301,7 @@ function tick(now: number): void {
     dirty = true;
   } else if (state.playMode === 'year') {
     const daysPerSec = 42 * state.playSpeed;
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + daysPerSec * dt);
+    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + daysPerSec * dt, state.year);
     dirty = true;
   }
 

@@ -56,20 +56,147 @@ export interface DaySolarSummary {
 }
 
 export interface CalendarDateInfo {
+  year: number;
   month: number;
   day: number;
   labelZh: string;
+  fullLabelZh: string;
   shortLabel: string;
 }
 
-const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+export type SolarTermId = 'vernal' | 'summer' | 'autumn' | 'winter';
+
+export interface SolarTermInstant {
+  id: SolarTermId;
+  name: string;
+  year: number;
+  month: number;
+  day: number;
+  dayOfYear: number;
+  dateLabel: string;
+  timeLabel: string;
+  utcOffsetLabel: string;
+  utcDate: Date;
+}
+
+export interface LocalClockInfo {
+  /** Local standard/DST clock time in hours [0, 24) */
+  localHour: number;
+  /** Formatted HH:MM */
+  timeLabel: string;
+  /** Relative day shift from the selected Apparent Solar Time calendar date (-1, 0, or +1) */
+  dayShift: number;
+  /** UTC offset in minutes (e.g. +480 for UTC+8, -240 for UTC-4) */
+  offsetMinutes: number;
+  /** Compact offset label (e.g. "UTC+8", "UTC-4", "UTC+5:30", "UTC+0") */
+  utcOffsetLabel: string;
+  /** Equation of time applied in minutes (AST - MST) */
+  equationOfTimeMin: number;
+}
+
+const COMMON_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+const LEAP_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+/**
+ * Meeus Ch. 27 Table 27.C periodic terms (A, B, C) for sub-minute equinox & solstice instants.
+ */
+const MEEUS_TERM_PERIODICS: readonly (readonly [number, number, number])[] = [
+  [485, 324.96, 1934.136],
+  [203, 337.23, 32964.467],
+  [199, 342.08, 20.186],
+  [182, 27.85, 445267.112],
+  [156, 73.14, 45036.886],
+  [136, 171.52, 22518.443],
+  [77, 222.54, 65928.934],
+  [74, 296.72, 3034.906],
+  [70, 243.58, 9037.513],
+  [58, 119.81, 33718.147],
+  [52, 297.17, 150.678],
+  [50, 21.02, 2281.226],
+  [45, 247.54, 29929.562],
+  [44, 325.15, 31555.956],
+  [29, 60.93, 4443.417],
+  [18, 155.12, 67555.328],
+  [17, 288.79, 4562.452],
+  [16, 198.04, 62894.029],
+  [14, 199.76, 31436.921],
+  [12, 95.39, 14577.848],
+  [12, 287.11, 31931.756],
+  [12, 320.81, 34777.259],
+  [9, 227.73, 1222.114],
+  [8, 15.45, 16859.074],
+];
+
+const SOLAR_TERM_NAMES: Record<SolarTermId, string> = {
+  vernal: '春分',
+  summer: '夏至',
+  autumn: '秋分',
+  winter: '冬至',
+};
+
+const dtfPartsCache = new Map<string, Intl.DateTimeFormat>();
+
+function getTzPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = dtfPartsCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    dtfPartsCache.set(timeZone, fmt);
+  }
+  return fmt;
+}
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function normalizeDayOfYear(dayOfYear: number): number {
-  const wrapped = ((dayOfYear - 1) % 365 + 365) % 365;
+export function getCurrentYear(): number {
+  return new Date().getFullYear();
+}
+
+export function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function daysInYear(year: number): number {
+  return isLeapYear(year) ? 366 : 365;
+}
+
+export function getMonthDays(year: number): readonly number[] {
+  return isLeapYear(year) ? LEAP_MONTH_DAYS : COMMON_MONTH_DAYS;
+}
+
+export function isValidTimeZone(timeZone: string | null | undefined): timeZone is string {
+  if (!timeZone) return false;
+  try {
+    getTzPartsFormatter(timeZone);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getDefaultTimeZone(): string {
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (isValidTimeZone(resolved)) return resolved;
+  } catch {
+    // ignore
+  }
+  return 'Asia/Shanghai';
+}
+
+export function normalizeDayOfYear(dayOfYear: number, year = getCurrentYear()): number {
+  const total = daysInYear(year);
+  const wrapped = (((dayOfYear - 1) % total) + total) % total;
   return wrapped + 1;
 }
 
@@ -77,33 +204,45 @@ export function normalizeHour(hour: number): number {
   return ((hour % 24) + 24) % 24;
 }
 
-export function dayOfYearToDate(dayOfYear: number): CalendarDateInfo {
-  const dayInt = clamp(Math.floor(normalizeDayOfYear(dayOfYear)), 1, 365);
+export function dayOfYearToDate(dayOfYear: number, year = getCurrentYear()): CalendarDateInfo {
+  const total = daysInYear(year);
+  const monthDays = getMonthDays(year);
+  const dayInt = clamp(Math.floor(normalizeDayOfYear(dayOfYear, year)), 1, total);
   let remaining = dayInt;
-  for (let i = 0; i < MONTH_DAYS.length; i++) {
-    const dim = MONTH_DAYS[i];
+  for (let i = 0; i < monthDays.length; i++) {
+    const dim = monthDays[i];
     if (remaining <= dim) {
       const month = i + 1;
       const day = remaining;
       return {
+        year,
         month,
         day,
         labelZh: `${month}月${day}日`,
+        fullLabelZh: `${year}年${month}月${day}日`,
         shortLabel: `${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`,
       };
     }
     remaining -= dim;
   }
-  return { month: 12, day: 31, labelZh: '12月31日', shortLabel: '12/31' };
+  return {
+    year,
+    month: 12,
+    day: 31,
+    labelZh: '12月31日',
+    fullLabelZh: `${year}年12月31日`,
+    shortLabel: '12/31',
+  };
 }
 
-export function monthDayToDayOfYear(month: number, day: number): number {
+export function monthDayToDayOfYear(month: number, day: number, year = getCurrentYear()): number {
+  const monthDays = getMonthDays(year);
   const m = clamp(Math.round(month), 1, 12);
   let total = 0;
   for (let i = 0; i < m - 1; i++) {
-    total += MONTH_DAYS[i];
+    total += monthDays[i];
   }
-  const d = clamp(Math.round(day), 1, MONTH_DAYS[m - 1]);
+  const d = clamp(Math.round(day), 1, monthDays[m - 1]);
   return total + d;
 }
 
@@ -130,38 +269,222 @@ export function formatLatitudeZh(latitudeDeg: number): string {
   return latitudeDeg > 0 ? `${abs.toFixed(1)}° N` : `${abs.toFixed(1)}° S`;
 }
 
-/**
- * Spencer (1971) Fourier approximation for solar declination in radians.
- * Accurate to ~0.03 deg across the full seasonal cycle.
- */
-export function solarDeclinationRad(dayOfYear: number): number {
-  const n = normalizeDayOfYear(dayOfYear);
-  const gamma = ((2 * Math.PI) / 365) * (n - 1);
-  return (
-    0.006918 -
-    0.399912 * Math.cos(gamma) +
-    0.070257 * Math.sin(gamma) -
-    0.006758 * Math.cos(2 * gamma) +
-    0.000907 * Math.sin(2 * gamma) -
-    0.002697 * Math.cos(3 * gamma) +
-    0.00148 * Math.sin(3 * gamma)
-  );
+export function formatUtcOffsetLabel(offsetMinutes: number): string {
+  const rounded = Math.round(offsetMinutes);
+  if (rounded === 0) return 'UTC+0';
+  const sign = rounded > 0 ? '+' : '-';
+  const absMin = Math.abs(rounded);
+  const hh = Math.floor(absMin / 60);
+  const mm = absMin % 60;
+  return mm === 0 ? `UTC${sign}${hh}` : `UTC${sign}${hh}:${String(mm).padStart(2, '0')}`;
+}
+
+interface ZonedCalendarParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function getZonedParts(date: Date, timeZone: string): ZonedCalendarParts {
+  const parts = getTzPartsFormatter(timeZone).formatToParts(date);
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+
+  for (const p of parts) {
+    if (p.type === 'year') year = Number(p.value);
+    else if (p.type === 'month') month = Number(p.value);
+    else if (p.type === 'day') day = Number(p.value);
+    else if (p.type === 'hour') hour = Number(p.value);
+    else if (p.type === 'minute') minute = Number(p.value);
+    else if (p.type === 'second') second = Number(p.value);
+  }
+
+  return { year, month, day, hour, minute, second };
 }
 
 /**
- * Spencer (1971) Equation of Time in minutes (Apparent Solar Time - Mean Solar Time).
+ * Computes the exact IANA timezone UTC offset in minutes at a given UTC instant,
+ * automatically respecting historical and seasonal DST rules.
  */
-export function equationOfTimeMinutes(dayOfYear: number): number {
-  const n = normalizeDayOfYear(dayOfYear);
-  const gamma = ((2 * Math.PI) / 365) * (n - 1);
-  return (
-    229.18 *
-    (0.000075 +
-      0.001868 * Math.cos(gamma) -
-      0.032077 * Math.sin(gamma) -
-      0.014615 * Math.cos(2 * gamma) -
-      0.040849 * Math.sin(2 * gamma))
-  );
+export function getTimezoneOffsetMinutes(timeZone: string, utcDate: Date): number {
+  const p = getZonedParts(utcDate, timeZone);
+  const asUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  // Strip sub-second ms from utcDate before diffing to avoid rounding drift
+  const refMs = Math.floor(utcDate.getTime() / 1000) * 1000;
+  return Math.round((asUtcMs - refMs) / 60000);
+}
+
+/**
+ * Exact UTC instant of an equinox or solstice for `year` (Meeus Ch. 27, sub-minute accuracy).
+ */
+export function computeSolarTermInstantUTC(year: number, id: SolarTermId): Date {
+  const Y = (year - 2000) / 1000;
+  const Y2 = Y * Y;
+  const Y3 = Y2 * Y;
+  const Y4 = Y2 * Y2;
+
+  let jde0: number;
+  if (id === 'vernal') {
+    jde0 = 2451623.80984 + 365242.37404 * Y + 0.05169 * Y2 - 0.00411 * Y3 - 0.00057 * Y4;
+  } else if (id === 'summer') {
+    jde0 = 2451716.56767 + 365241.62603 * Y + 0.00325 * Y2 + 0.00888 * Y3 - 0.0003 * Y4;
+  } else if (id === 'autumn') {
+    jde0 = 2451810.21715 + 365242.01767 * Y - 0.11575 * Y2 + 0.00337 * Y3 + 0.00078 * Y4;
+  } else {
+    jde0 = 2451900.05952 + 365242.74049 * Y - 0.06223 * Y2 - 0.00823 * Y3 + 0.00032 * Y4;
+  }
+
+  const T = (jde0 - 2451545.0) / 36525.0;
+  const W = 35999.373 * T - 2.47;
+  const dLambda = 1 + 0.0334 * Math.cos(W * DEG2RAD) + 0.0007 * Math.cos(2 * W * DEG2RAD);
+
+  let S = 0;
+  for (const [A, B, C] of MEEUS_TERM_PERIODICS) {
+    S += A * Math.cos((B + C * T) * DEG2RAD);
+  }
+
+  const jde = jde0 + (0.00001 * S) / dLambda;
+  // Polynomial ΔT (TT - UT in seconds) for 2000..2050+ (Espenak & Meeus)
+  const dtYears = year - 2000;
+  const deltaTSec = 62.92 + 0.32217 * dtYears + 0.005589 * dtYears * dtYears;
+  const jdUtc = jde - deltaTSec / 86400;
+  const utcMs = (jdUtc - 2440587.5) * 86400000;
+  return new Date(utcMs);
+}
+
+/**
+ * Computes the four major solar terms (春分, 夏至, 秋分, 冬至) for `year`
+ * resolved into the calendar date and clock time of `timeZone`.
+ */
+export function computeSolarTermsForYear(
+  year = getCurrentYear(),
+  timeZone?: string | null
+): SolarTermInstant[] {
+  const tz = isValidTimeZone(timeZone) ? timeZone : getDefaultTimeZone();
+  const ids: readonly SolarTermId[] = ['vernal', 'summer', 'autumn', 'winter'];
+
+  return ids.map((id) => {
+    const utcDate = computeSolarTermInstantUTC(year, id);
+    const parts = getZonedParts(utcDate, tz);
+    const offsetMinutes = getTimezoneOffsetMinutes(tz, utcDate);
+    const hourNorm = parts.hour % 24;
+    const doy = monthDayToDayOfYear(parts.month, parts.day, parts.year);
+
+    return {
+      id,
+      name: SOLAR_TERM_NAMES[id],
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      dayOfYear: doy,
+      dateLabel: `${parts.month}月${parts.day}日`,
+      timeLabel: `${String(hourNorm).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`,
+      utcOffsetLabel: formatUtcOffsetLabel(offsetMinutes),
+      utcDate,
+    };
+  });
+}
+
+function julianDayForDayOfYear(dayOfYear: number, year: number): number {
+  const n = normalizeDayOfYear(dayOfYear, year);
+  const utcMs = Date.UTC(year, 0, 1) + (n - 1 + 0.5) * 86400000;
+  return utcMs / 86400000 + 2440587.5;
+}
+
+function computeSolarEphemeris(dayOfYear: number, year: number): {
+  declinationRad: number;
+  equationOfTimeMin: number;
+} {
+  const jd = julianDayForDayOfYear(dayOfYear, year);
+  const T = (jd - 2451545.0) / 36525.0;
+  const L0 = (((280.46646 + T * (36000.76983 + 0.0003032 * T)) % 360) + 360) % 360;
+  const M = 357.52911 + T * (35999.05029 - 0.0001537 * T);
+  const e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+  const Mrad = M * DEG2RAD;
+
+  const C =
+    Math.sin(Mrad) * (1.914602 - T * (0.004817 + 0.000014 * T)) +
+    Math.sin(2 * Mrad) * (0.019993 - 0.000101 * T) +
+    Math.sin(3 * Mrad) * 0.000289;
+
+  const trueLon = L0 + C;
+  const omega = 125.04 - 1934.136 * T;
+  const lambda = trueLon - 0.00569 - 0.00478 * Math.sin(omega * DEG2RAD);
+  const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - 0.001813 * T))) / 60) / 60;
+  const eps = eps0 + 0.00256 * Math.cos(omega * DEG2RAD);
+
+  const epsRad = eps * DEG2RAD;
+  const declinationRad = Math.asin(Math.sin(epsRad) * Math.sin(lambda * DEG2RAD));
+
+  const y = Math.pow(Math.tan(epsRad / 2), 2);
+  const L0rad = L0 * DEG2RAD;
+  const equationOfTimeMin =
+    4 *
+    RAD2DEG *
+    (y * Math.sin(2 * L0rad) -
+      2 * e * Math.sin(Mrad) +
+      4 * e * y * Math.sin(Mrad) * Math.cos(2 * L0rad) -
+      0.5 * y * y * Math.sin(4 * L0rad) -
+      1.25 * e * e * Math.sin(2 * Mrad));
+
+  return { declinationRad, equationOfTimeMin };
+}
+
+/**
+ * NOAA/Meeus solar declination in radians for `(dayOfYear, year)`.
+ * Accurate to < 0.01 deg and tracks leap-year / seasonal drift automatically.
+ */
+export function solarDeclinationRad(dayOfYear: number, year = getCurrentYear()): number {
+  return computeSolarEphemeris(dayOfYear, year).declinationRad;
+}
+
+/**
+ * NOAA/Meeus Equation of Time in minutes (Apparent Solar Time - Mean Solar Time).
+ */
+export function equationOfTimeMinutes(dayOfYear: number, year = getCurrentYear()): number {
+  return computeSolarEphemeris(dayOfYear, year).equationOfTimeMin;
+}
+
+/**
+ * Converts Apparent Solar Time (真太阳时) at `(longitudeDeg, dayOfYear, year)` into
+ * local civil clock time in `timeZone` (automatically handling longitude offset, EoT, and DST).
+ */
+export function solarHourToLocalClock(
+  solarHour: number,
+  longitudeDeg: number,
+  dayOfYear: number,
+  year: number,
+  timeZone: string
+): LocalClockInfo {
+  const ast = normalizeHour(solarHour);
+  const eotMin = equationOfTimeMinutes(dayOfYear, year);
+  const dayIndex = Math.floor(normalizeDayOfYear(dayOfYear, year)) - 1;
+  const utcHours = ast - longitudeDeg / 15 - eotMin / 60;
+  const utcMs = Date.UTC(year, 0, 1) + (dayIndex * 24 + utcHours) * 3600000;
+  const offsetMinutes = getTimezoneOffsetMinutes(timeZone, new Date(utcMs));
+
+  const rawLocalHour = utcHours + offsetMinutes / 60;
+  const totalMinutes = Math.round(rawLocalHour * 60);
+  const dayShift = Math.floor(totalMinutes / 1440);
+  const minuteOfDay = ((totalMinutes % 1440) + 1440) % 1440;
+  const hh = Math.floor(minuteOfDay / 60);
+  const mm = minuteOfDay % 60;
+
+  return {
+    localHour: minuteOfDay / 60,
+    timeLabel: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+    dayShift,
+    offsetMinutes,
+    utcOffsetLabel: formatUtcOffsetLabel(offsetMinutes),
+    equationOfTimeMin: eotMin,
+  };
 }
 
 /**
@@ -206,11 +529,12 @@ function computeClearSkyIrradiance(altitudeDeg: number): number {
 export function computeSolarPosition(
   latitudeDeg: number,
   dayOfYear: number,
-  solarHour: number
+  solarHour: number,
+  year = getCurrentYear()
 ): SolarPosition {
   const lat = clamp(latitudeDeg, -90, 90);
   const phi = lat * DEG2RAD;
-  const delta = solarDeclinationRad(dayOfYear);
+  const delta = solarDeclinationRad(dayOfYear, year);
   const hourAngleDeg = (solarHour - 12) * 15;
   const H = hourAngleDeg * DEG2RAD;
 
@@ -243,7 +567,7 @@ export function computeSolarPosition(
 
   return {
     latitudeDeg: lat,
-    dayOfYear: normalizeDayOfYear(dayOfYear),
+    dayOfYear: normalizeDayOfYear(dayOfYear, year),
     solarHour: normalizeHour(solarHour),
     declinationDeg: delta * RAD2DEG,
     hourAngleDeg,
@@ -268,10 +592,14 @@ export function computeSolarPosition(
 /**
  * Geometric day summary (horizon = 0 deg) matching the 3D horizon plate intersection exactly.
  */
-export function computeDaySummary(latitudeDeg: number, dayOfYear: number): DaySolarSummary {
+export function computeDaySummary(
+  latitudeDeg: number,
+  dayOfYear: number,
+  year = getCurrentYear()
+): DaySolarSummary {
   const lat = clamp(latitudeDeg, -90, 90);
   const phi = lat * DEG2RAD;
-  const delta = solarDeclinationRad(dayOfYear);
+  const delta = solarDeclinationRad(dayOfYear, year);
   const sinPhi = Math.sin(phi);
   const cosPhi = Math.cos(phi);
   const sinDelta = Math.sin(delta);
@@ -321,13 +649,13 @@ export function computeDaySummary(latitudeDeg: number, dayOfYear: number): DaySo
   }
 
   const sunriseAzimuthDeg =
-    sunriseHour !== null ? computeSolarPosition(lat, dayOfYear, sunriseHour).azimuthDeg : null;
+    sunriseHour !== null ? computeSolarPosition(lat, dayOfYear, sunriseHour, year).azimuthDeg : null;
   const sunsetAzimuthDeg =
-    sunsetHour !== null ? computeSolarPosition(lat, dayOfYear, sunsetHour).azimuthDeg : null;
+    sunsetHour !== null ? computeSolarPosition(lat, dayOfYear, sunsetHour, year).azimuthDeg : null;
 
   return {
     latitudeDeg: lat,
-    dayOfYear: normalizeDayOfYear(dayOfYear),
+    dayOfYear: normalizeDayOfYear(dayOfYear, year),
     declinationDeg: delta * RAD2DEG,
     polarState,
     sunriseHour,
@@ -346,33 +674,36 @@ export function computeDaySummary(latitudeDeg: number, dayOfYear: number): DaySo
 export function sampleDailyPath(
   latitudeDeg: number,
   dayOfYear: number,
-  steps = 144
+  steps = 144,
+  year = getCurrentYear()
 ): SolarPosition[] {
   const result: SolarPosition[] = [];
   for (let i = 0; i <= steps; i++) {
     const hour = (i / steps) * 24;
-    result.push(computeSolarPosition(latitudeDeg, dayOfYear, hour));
+    result.push(computeSolarPosition(latitudeDeg, dayOfYear, hour, year));
   }
   return result;
 }
 
 /**
- * Sample the sun position at a fixed clock time across all 365 days.
+ * Sample the sun position at a fixed clock time across all days of `year`.
  * When includeEquationOfTime = true, traces the real figure-8 analemma for Mean Solar Time.
  */
 export function sampleAnnualHourLoop(
   latitudeDeg: number,
   solarHour: number,
   includeEquationOfTime = true,
-  steps = 180
+  steps = 180,
+  year = getCurrentYear()
 ): SolarPosition[] {
   const result: SolarPosition[] = [];
+  const total = daysInYear(year);
   for (let i = 0; i <= steps; i++) {
-    const day = 1 + (i / steps) * 365;
+    const day = 1 + (i / steps) * total;
     const adjustedHour = includeEquationOfTime
-      ? solarHour + equationOfTimeMinutes(day) / 60
+      ? solarHour + equationOfTimeMinutes(day, year) / 60
       : solarHour;
-    result.push(computeSolarPosition(latitudeDeg, day, adjustedHour));
+    result.push(computeSolarPosition(latitudeDeg, day, adjustedHour, year));
   }
   return result;
 }

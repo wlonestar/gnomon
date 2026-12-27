@@ -1,9 +1,14 @@
 import {
   computeDaySummary,
   dayOfYearToDate,
+  daysInYear,
   formatDurationHours,
   formatLatitudeZh,
   formatSolarTime,
+  getCurrentYear,
+  getDefaultTimeZone,
+  isValidTimeZone,
+  solarHourToLocalClock,
   type SolarPosition,
 } from '../solar/astronomy';
 import {
@@ -13,12 +18,13 @@ import {
 } from '../solar/cities';
 import {
   DAY_SNAP_RADIUS_DAYS,
+  getSolarTermDetents,
   LATITUDE_PRESETS,
   LATITUDE_SNAP_RADIUS_DEG,
   NOON_SNAP_RADIUS_HOURS,
   snapToDetent,
-  SOLAR_TERMS,
   type LatitudeDetent,
+  type SolarTermDetent,
 } from '../solar/presets';
 import type { CameraPreset, SubjectMode } from '../scene/HeliodonScene';
 import { AltitudeChart } from './AltitudeChart';
@@ -26,7 +32,10 @@ import { AltitudeChart } from './AltitudeChart';
 export type PlayMode = 'idle' | 'day' | 'year';
 
 export interface AppState {
+  year: number;
   latitude: number;
+  longitude: number | null;
+  timeZone: string | null;
   locationName: string | null;
   dayOfYear: number;
   solarHour: number;
@@ -90,9 +99,19 @@ export class HeliodonUI {
   private latReadoutEl: HTMLElement;
   private daySlider: HTMLInputElement;
   private dayReadoutEl: HTMLElement;
+  private dayNotchesEl: HTMLElement;
+  private dayRulerEl: HTMLElement;
   private hourSlider: HTMLInputElement;
   private hourReadoutEl: HTMLElement;
+  private localClockRowEl: HTMLElement;
+  private localClockValEl: HTMLElement;
+  private localClockShiftEl: HTMLElement;
+  private localClockOffsetEl: HTMLElement;
   private daylightBarFill: HTMLElement;
+
+  // Dynamic year + timezone solar term state
+  private currentSolarTerms: SolarTermDetent[] = [];
+  private lastTermsKey = '';
 
   // Detent visuals & snap tracking (pointer drag snaps; keyboard arrows fine-step)
   private latPointerActive = false;
@@ -327,6 +346,14 @@ export class HeliodonUI {
                   <button type="button" class="inline-link-btn" data-jump-noon>正午</button>
                 </span>
               </div>
+              <div class="local-clock-row" data-local-clock-row hidden>
+                <span class="local-clock-label">当地时间</span>
+                <span class="local-clock-readout">
+                  <span class="local-clock-val" data-local-clock-val>10:46</span>
+                  <span class="local-clock-shift" data-local-clock-shift hidden></span>
+                  <span class="local-clock-offset" data-local-clock-offset>UTC+8</span>
+                </span>
+              </div>
               <div class="range-track-wrap">
                 <div class="daylight-bar" aria-hidden="true">
                   <div class="daylight-bar-fill" data-daylight-fill></div>
@@ -437,8 +464,14 @@ export class HeliodonUI {
     this.latReadoutEl = q('[data-lat-readout]');
     this.daySlider = q<HTMLInputElement>('[data-day-slider]');
     this.dayReadoutEl = q('[data-day-readout]');
+    this.dayNotchesEl = q('[data-day-notches]');
+    this.dayRulerEl = q('[data-day-ruler]');
     this.hourSlider = q<HTMLInputElement>('[data-hour-slider]');
     this.hourReadoutEl = q('[data-hour-readout]');
+    this.localClockRowEl = q('[data-local-clock-row]');
+    this.localClockValEl = q('[data-local-clock-val]');
+    this.localClockShiftEl = q('[data-local-clock-shift]');
+    this.localClockOffsetEl = q('[data-local-clock-offset]');
     this.daylightBarFill = q('[data-daylight-fill]');
     this.playDayBtn = q<HTMLButtonElement>('[data-play-day]');
     this.playYearBtn = q<HTMLButtonElement>('[data-play-year]');
@@ -463,7 +496,7 @@ export class HeliodonUI {
 
     // Build proportional detent ticks & clickable ruler labels for Latitude, Date, and Solar Time
     this.buildLatitudeDetents(q('[data-lat-notches]'), q('[data-lat-ruler]'));
-    this.buildDayDetents(q('[data-day-notches]'), q('[data-day-ruler]'));
+    this.syncDayDetents(getCurrentYear(), getDefaultTimeZone());
     this.buildHourNoonNotch(q('[data-hour-notches]'));
 
     // Bind desktop inline combobox and mobile search sheet
@@ -538,22 +571,36 @@ export class HeliodonUI {
     }
   }
 
-  private buildDayDetents(notchesEl: HTMLElement, rulerEl: HTMLElement): void {
+  private syncDayDetents(year: number, timeZone: string): void {
+    const key = `${year}|${timeZone}`;
+    if (key === this.lastTermsKey) return;
+    this.lastTermsKey = key;
+
+    const totalDays = daysInYear(year);
+    this.daySlider.max = String(totalDays);
+    this.currentSolarTerms = getSolarTermDetents(year, timeZone);
+
+    this.dayNotchesEl.innerHTML = '';
+    this.dayRulerEl.innerHTML = '';
+    this.dayDetentNotches.clear();
+    this.dayDetentLabels.clear();
+
     const janLabel = document.createElement('span');
     janLabel.className = 'detent-static align-start';
     janLabel.style.left = thumbAlignedLeft(0);
     janLabel.textContent = '1月';
-    rulerEl.appendChild(janLabel);
+    this.dayRulerEl.appendChild(janLabel);
 
-    for (const term of SOLAR_TERMS) {
-      const frac = (term.dayOfYear - 1) / 364;
+    const denom = totalDays - 1;
+    for (const term of this.currentSolarTerms) {
+      const frac = (term.dayOfYear - 1) / denom;
       const pos = thumbAlignedLeft(frac);
 
       const notch = document.createElement('span');
       notch.className = 'detent-notch';
       notch.style.left = pos;
       notch.style.setProperty('--notch-color', term.colorToken);
-      notchesEl.appendChild(notch);
+      this.dayNotchesEl.appendChild(notch);
       this.dayDetentNotches.set(term.id, notch);
 
       const labelBtn = document.createElement('button');
@@ -562,9 +609,10 @@ export class HeliodonUI {
       if (frac >= 0.94) labelBtn.classList.add('align-end');
       labelBtn.style.left = pos;
       labelBtn.style.setProperty('--notch-color', term.colorToken);
+      labelBtn.title = `${term.name} · ${term.year}年${term.dateLabel} ${term.timeLabel} (${term.utcOffsetLabel})`;
       labelBtn.innerHTML = `<span class="detent-dot" style="background: ${term.colorToken}"></span>${term.name}`;
       labelBtn.addEventListener('click', () => this.handlers.onSolarTermSelect(term.dayOfYear));
-      rulerEl.appendChild(labelBtn);
+      this.dayRulerEl.appendChild(labelBtn);
       this.dayDetentLabels.set(term.id, labelBtn);
     }
   }
@@ -626,7 +674,12 @@ export class HeliodonUI {
     this.daySlider.addEventListener('input', () => {
       const raw = Number(this.daySlider.value);
       if (this.dayPointerActive) {
-        const res = snapToDetent(raw, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+        const res = snapToDetent(
+          raw,
+          this.currentSolarTerms,
+          (t) => t.dayOfYear,
+          DAY_SNAP_RADIUS_DAYS
+        );
         if (res.snapped) {
           this.daySlider.value = String(res.value);
           if (this.lastDaySnapId !== res.snapped.id) {
@@ -951,21 +1004,47 @@ export class HeliodonUI {
   }
 
   public render(state: AppState, pos: SolarPosition): void {
-    const summary = computeDaySummary(state.latitude, state.dayOfYear);
-    const dateInfo = dayOfYearToDate(state.dayOfYear);
+    const effectiveTz = isValidTimeZone(state.timeZone) ? state.timeZone : getDefaultTimeZone();
+    this.syncDayDetents(state.year, effectiveTz);
+
+    const summary = computeDaySummary(state.latitude, state.dayOfYear, state.year);
+    const dateInfo = dayOfYearToDate(state.dayOfYear, state.year);
 
     const matchedLat = LATITUDE_PRESETS.find((p) => Math.abs(p.latitude - state.latitude) < 0.08);
-    const matchedTerm = SOLAR_TERMS.find((t) => Math.abs(t.dayOfYear - state.dayOfYear) <= 0.6);
+    const matchedTerm = this.currentSolarTerms.find(
+      (t) => Math.abs(t.dayOfYear - state.dayOfYear) <= 0.6
+    );
     const isNoon = Math.abs(state.solarHour - 12) < 0.04;
+
+    const localClock =
+      state.longitude !== null && isValidTimeZone(state.timeZone)
+        ? solarHourToLocalClock(
+            state.solarHour,
+            state.longitude,
+            state.dayOfYear,
+            state.year,
+            state.timeZone
+          )
+        : null;
 
     const activeLabel = state.locationName ?? matchedLat?.name ?? null;
     const latStr = formatLatitudeZh(state.latitude);
 
+    const subtitleDate = matchedTerm
+      ? `${matchedTerm.name} ${dateInfo.labelZh}`
+      : dateInfo.labelZh;
     const subtitleParts = [
       ...(activeLabel ? [activeLabel] : []),
       latStr,
-      matchedTerm ? `${matchedTerm.name} · ${dateInfo.labelZh}` : dateInfo.labelZh,
+      subtitleDate,
       formatSolarTime(state.solarHour),
+      ...(localClock
+        ? [
+            `当地 ${localClock.timeLabel}${
+              localClock.dayShift > 0 ? ' +1日' : localClock.dayShift < 0 ? ' -1日' : ''
+            }`,
+          ]
+        : []),
     ];
     this.plateSubtitleEl.textContent = subtitleParts.join(' · ');
 
@@ -1026,12 +1105,26 @@ export class HeliodonUI {
     this.daySlider.value = String(Math.round(state.dayOfYear));
     this.daySlider.classList.toggle('is-snapped', Boolean(matchedTerm));
     this.dayReadoutEl.textContent = matchedTerm
-      ? `${matchedTerm.name} · ${dateInfo.labelZh}`
-      : dateInfo.labelZh;
+      ? `${matchedTerm.name} · ${dateInfo.fullLabelZh}`
+      : dateInfo.fullLabelZh;
 
     this.hourSlider.value = state.solarHour.toFixed(2);
     this.hourSlider.classList.toggle('is-snapped', isNoon);
     this.hourReadoutEl.textContent = formatSolarTime(state.solarHour);
+
+    if (localClock) {
+      this.localClockRowEl.hidden = false;
+      this.localClockValEl.textContent = localClock.timeLabel;
+      this.localClockOffsetEl.textContent = localClock.utcOffsetLabel;
+      if (localClock.dayShift !== 0) {
+        this.localClockShiftEl.hidden = false;
+        this.localClockShiftEl.textContent = localClock.dayShift > 0 ? '+1日' : '-1日';
+      } else {
+        this.localClockShiftEl.hidden = true;
+      }
+    } else {
+      this.localClockRowEl.hidden = true;
+    }
 
     // Highlight snapped detent notches & ruler labels
     for (const preset of LATITUDE_PRESETS) {
@@ -1040,7 +1133,7 @@ export class HeliodonUI {
       this.latDetentLabels.get(preset.id)?.classList.toggle('is-active', active);
     }
 
-    for (const term of SOLAR_TERMS) {
+    for (const term of this.currentSolarTerms) {
       const active = matchedTerm?.id === term.id;
       this.dayDetentNotches.get(term.id)?.classList.toggle('is-active', active);
       this.dayDetentLabels.get(term.id)?.classList.toggle('is-active', active);
@@ -1084,6 +1177,6 @@ export class HeliodonUI {
     this.daytimeCheckbox.checked = state.daytimeOnlyLoop;
 
     // Synchronized 2D elevation curve
-    this.altitudeChart.update(state.latitude, state.dayOfYear, state.solarHour);
+    this.altitudeChart.update(state.latitude, state.dayOfYear, state.solarHour, state.year);
   }
 }

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { isValidTimeZone } from './astronomy';
 import { FEATURED_CITIES, searchLocalCities, WORLD_CITIES } from './cities';
 import {
   DAY_SNAP_RADIUS_DAYS,
+  getSolarTermDetents,
   LATITUDE_PRESETS,
   LATITUDE_SNAP_RADIUS_DEG,
   snapToDetent,
-  SOLAR_TERMS,
 } from './presets';
 
 describe('canonical latitudes and world city search', () => {
@@ -22,8 +23,13 @@ describe('canonical latitudes and world city search', () => {
     }
   });
 
-  it('magnetically snaps latitudes and solar-term dates inside capture radius and releases outside', () => {
-    const tropicHit = snapToDetent(22.1, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
+  it('magnetically snaps latitudes and current-year solar-term dates inside capture radius and releases outside', () => {
+    const tropicHit = snapToDetent(
+      22.1,
+      LATITUDE_PRESETS,
+      (p) => p.latitude,
+      LATITUDE_SNAP_RADIUS_DEG
+    );
     expect(tropicHit.snapped?.name).toBe('北回归线');
     expect(tropicHit.value).toBe(23.44);
 
@@ -31,19 +37,25 @@ describe('canonical latitudes and world city search', () => {
     expect(eqHit.snapped?.name).toBe('赤道');
     expect(eqHit.value).toBe(0);
 
-    const latFree = snapToDetent(32.1, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
+    const latFree = snapToDetent(
+      32.1,
+      LATITUDE_PRESETS,
+      (p) => p.latitude,
+      LATITUDE_SNAP_RADIUS_DEG
+    );
     expect(latFree.snapped).toBeNull();
     expect(latFree.value).toBe(32.1);
 
-    const summerHit = snapToDetent(169, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    const terms2026Bj = getSolarTermDetents(2026, 'Asia/Shanghai');
+    const summerHit = snapToDetent(169, terms2026Bj, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
     expect(summerHit.snapped?.name).toBe('夏至');
     expect(summerHit.value).toBe(172);
 
-    const winterHit = snapToDetent(359, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    const winterHit = snapToDetent(359, terms2026Bj, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
     expect(winterHit.snapped?.name).toBe('冬至');
-    expect(winterHit.value).toBe(355);
+    expect(winterHit.value).toBe(356); // 2026-12-22 in Asia/Shanghai
 
-    const dayFree = snapToDetent(200, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    const dayFree = snapToDetent(200, terms2026Bj, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
     expect(dayFree.snapped).toBeNull();
     expect(dayFree.value).toBe(200);
   });
@@ -64,7 +76,7 @@ describe('canonical latitudes and world city search', () => {
     expect(searchLocalCities('乌斯怀亚')[0]?.lat).toBeLessThan(-50);
   });
 
-  it('contains valid global coordinates across both hemispheres', () => {
+  it('contains valid global coordinates and valid IANA timezones for every built-in city', () => {
     expect(WORLD_CITIES.length).toBeGreaterThan(140);
     const hasNorth = WORLD_CITIES.some((c) => c.lat > 66.5);
     const hasSouth = WORLD_CITIES.some((c) => c.lat < -50);
@@ -75,6 +87,7 @@ describe('canonical latitudes and world city search', () => {
       expect(city.lat).toBeLessThanOrEqual(90);
       expect(city.lon).toBeGreaterThanOrEqual(-180);
       expect(city.lon).toBeLessThanOrEqual(180);
+      expect(isValidTimeZone(city.timeZone)).toBe(true);
     }
   });
 });

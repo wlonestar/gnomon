@@ -429,6 +429,56 @@ body {
   color: var(--ink-primary);
 }
 
+.local-clock-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -1px 0 4px;
+}
+
+.local-clock-row[hidden] {
+  display: none;
+}
+
+.local-clock-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.local-clock-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.local-clock-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.local-clock-shift {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent-sun-ink);
+}
+
+.local-clock-shift[hidden] {
+  display: none;
+}
+
+.local-clock-offset {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  min-width: 38px;
+  text-align: right;
+}
+
 .inline-link-btn {
   appearance: none;
   border: 1px solid var(--rule-strong);

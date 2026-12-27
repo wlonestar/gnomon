@@ -2,9 +2,11 @@ import {
   computeDaySummary,
   computeSolarPosition,
   formatSolarTime,
+  getCurrentYear,
   sampleDailyPath,
   type SolarPosition,
 } from '../solar/astronomy';
+import { getSolarTermDetents } from '../solar/presets';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -49,6 +51,7 @@ export class AltitudeChart {
 
   private lastLat: number | null = null;
   private lastDay: number | null = null;
+  private lastYear: number | null = null;
 
   constructor(container: HTMLElement, callbacks: AltitudeChartCallbacks) {
     this.container = container;
@@ -259,21 +262,31 @@ export class AltitudeChart {
     return d.trim();
   }
 
-  public update(latitude: number, dayOfYear: number, solarHour: number): void {
+  public update(
+    latitude: number,
+    dayOfYear: number,
+    solarHour: number,
+    year = getCurrentYear()
+  ): void {
     const latChanged = this.lastLat === null || Math.abs(latitude - this.lastLat) > 0.01;
     const dayChanged = this.lastDay === null || Math.abs(dayOfYear - this.lastDay) > 0.05;
+    const yearChanged = this.lastYear !== year;
 
-    if (latChanged) {
-      const summer = sampleDailyPath(latitude, 172, 96);
-      const winter = sampleDailyPath(latitude, 355, 96);
+    if (latChanged || yearChanged) {
+      const terms = getSolarTermDetents(year, 'UTC');
+      const summerDay = terms.find((t) => t.id === 'summer')?.dayOfYear ?? 172;
+      const winterDay = terms.find((t) => t.id === 'winter')?.dayOfYear ?? 355;
+      const summer = sampleDailyPath(latitude, summerDay, 96, year);
+      const winter = sampleDailyPath(latitude, winterDay, 96, year);
       this.summerPathEl.setAttribute('d', this.buildAboveHorizonPath(summer));
       this.winterPathEl.setAttribute('d', this.buildAboveHorizonPath(winter));
       this.lastLat = latitude;
+      this.lastYear = year;
     }
 
-    if (latChanged || dayChanged) {
-      const today = sampleDailyPath(latitude, dayOfYear, 120);
-      const summary = computeDaySummary(latitude, dayOfYear);
+    if (latChanged || dayChanged || yearChanged) {
+      const today = sampleDailyPath(latitude, dayOfYear, 120, year);
+      const summary = computeDaySummary(latitude, dayOfYear, year);
       this.currentLineEl.setAttribute('d', this.buildAboveHorizonPath(today));
       this.currentAreaEl.setAttribute('d', this.buildShadedAreaPath(today));
 
@@ -312,7 +325,7 @@ export class AltitudeChart {
     }
 
     // Update live moving sun marker
-    const pos = computeSolarPosition(latitude, dayOfYear, solarHour);
+    const pos = computeSolarPosition(latitude, dayOfYear, solarHour, year);
     const cx = this.xOfHour(solarHour);
     const cy = this.yOfAlt(pos.altitudeDeg);
     const bottom = this.height - this.pad.bottom;

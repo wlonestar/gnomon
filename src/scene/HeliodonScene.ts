@@ -4,18 +4,22 @@ import {
   computeDaySummary,
   computeGnomonShadowTip,
   computeSolarPosition,
+  daysInYear,
   DEG2RAD,
   formatSolarTime,
+  getCurrentYear,
   sampleAnnualHourLoop,
   sampleDailyPath,
   type SolarPosition,
 } from '../solar/astronomy';
+import { getSolarTermDetents } from '../solar/presets';
 import { createCompassDialTexture, createDraftingSprite } from './dialTexture';
 
 export type CameraPreset = 'perspective' | 'elevation' | 'plan';
 export type SubjectMode = 'pavilion' | 'gnomon';
 
 export interface HeliodonState {
+  year?: number;
   latitude: number;
   dayOfYear: number;
   solarHour: number;
@@ -134,10 +138,13 @@ export class HeliodonScene {
 
   // Caching to avoid redundant geometry rebuilds during high-FPS scrub (null = never built yet)
   private lastLatForSeason: number | null = null;
+  private lastYearForSeason: number | null = null;
   private lastLatForDay: number | null = null;
   private lastDayForDay: number | null = null;
+  private lastYearForDay: number | null = null;
   private lastLatForAnalemma: number | null = null;
   private lastHourForAnalemma: number | null = null;
+  private lastYearForAnalemma: number | null = null;
 
   // Smooth camera transition state
   private cameraLerp: { targetPos: THREE.Vector3; targetLook: THREE.Vector3; active: boolean } = {
@@ -613,15 +620,21 @@ export class HeliodonScene {
   }
 
   /**
-   * Rebuilds the solstice/equinox reference arcs and translucent annual solar band when latitude changes.
+   * Rebuilds the solstice/equinox reference arcs and translucent annual solar band when latitude or year changes.
    */
-  private rebuildSeasonalGeometry(latitude: number): void {
+  private rebuildSeasonalGeometry(latitude: number, year: number): void {
     disposeGroup(this.seasonalBandGroup);
     disposeGroup(this.referenceArcsGroup);
 
-    const summerPath = sampleDailyPath(latitude, 172, 144);
-    const equinoxPath = sampleDailyPath(latitude, 80, 144);
-    const winterPath = sampleDailyPath(latitude, 355, 144);
+    const terms = getSolarTermDetents(year, 'UTC');
+    const vernalDay = terms.find((t) => t.id === 'vernal')?.dayOfYear ?? 80;
+    const summerDay = terms.find((t) => t.id === 'summer')?.dayOfYear ?? 172;
+    const winterDay = terms.find((t) => t.id === 'winter')?.dayOfYear ?? 355;
+    const yearLen = daysInYear(year);
+
+    const summerPath = sampleDailyPath(latitude, summerDay, 144, year);
+    const equinoxPath = sampleDailyPath(latitude, vernalDay, 144, year);
+    const winterPath = sampleDailyPath(latitude, winterDay, 144, year);
 
     // 1. Translucent annual solar sweep ribbon between Summer Solstice & Winter Solstice (above horizon)
     const latSteps = 16;
@@ -630,16 +643,15 @@ export class HeliodonScene {
     const indices: number[] = [];
 
     // Interpolate declination smoothly from winter (-23.44) to summer (+23.44)
-    const winterDay = 355;
+    const halfSpan = ((summerDay - winterDay) % yearLen + yearLen) % yearLen;
     const sampleGrid: THREE.Vector3[][] = [];
 
     for (let j = 0; j <= latSteps; j++) {
-      // Sample days evenly from winter solstice (day 355 -> -10) through spring equinox (80) to summer solstice (172)
-      const day = winterDay + (j / latSteps) * (182);
+      const day = winterDay + (j / latSteps) * halfSpan;
       const row: THREE.Vector3[] = [];
       for (let i = 0; i <= hourSteps; i++) {
         const hour = (i / hourSteps) * 24;
-        const p = computeSolarPosition(latitude, day, hour);
+        const p = computeSolarPosition(latitude, day, hour, year);
         row.push(
           new THREE.Vector3(
             p.sceneDir.x * DOME_RADIUS,
@@ -767,12 +779,12 @@ export class HeliodonScene {
    * Rebuilds the highlighted current-date solar arc, hourly markers, horizon pins,
    * and ground gnomon shadow-tip hyperbola whenever latitude or dayOfYear changes.
    */
-  private rebuildCurrentDayGeometry(latitude: number, dayOfYear: number): void {
+  private rebuildCurrentDayGeometry(latitude: number, dayOfYear: number, year: number): void {
     disposeGroup(this.currentDayArcGroup);
     disposeGroup(this.shadowTraceGroup);
 
-    const path = sampleDailyPath(latitude, dayOfYear, 168);
-    const summary = computeDaySummary(latitude, dayOfYear);
+    const path = sampleDailyPath(latitude, dayOfYear, 168, year);
+    const summary = computeDaySummary(latitude, dayOfYear, year);
 
     // Split into above-horizon bold tubes & below-horizon faint arc
     const aboveRuns: THREE.Vector3[][] = [];
@@ -824,7 +836,7 @@ export class HeliodonScene {
     const noonBeadMat = new THREE.MeshBasicMaterial({ color: COLORS.summer });
 
     for (let h = 0; h < 24; h++) {
-      const hp = computeSolarPosition(latitude, dayOfYear, h);
+      const hp = computeSolarPosition(latitude, dayOfYear, h, year);
       if (!hp.isDaylight) continue;
       const isNoon = h === 12;
       const isMajor = h % 3 === 0;
@@ -843,7 +855,7 @@ export class HeliodonScene {
     // Sunrise & Sunset horizon markers
     const addHorizonPin = (hour: number | null, label: string, color: number) => {
       if (hour === null) return;
-      const p = computeSolarPosition(latitude, dayOfYear, hour);
+      const p = computeSolarPosition(latitude, dayOfYear, hour, year);
       const pinPos = new THREE.Vector3(p.sceneDir.x * DOME_RADIUS, 0.05, p.sceneDir.z * DOME_RADIUS);
       const pin = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.18, 0),
@@ -892,10 +904,10 @@ export class HeliodonScene {
   /**
    * Rebuilds the annual same-clock-time analemma loop on the celestial dome.
    */
-  private rebuildAnalemmaGeometry(latitude: number, solarHour: number): void {
+  private rebuildAnalemmaGeometry(latitude: number, solarHour: number, year: number): void {
     disposeGroup(this.analemmaGroup);
 
-    const loop = sampleAnnualHourLoop(latitude, solarHour, true, 180);
+    const loop = sampleAnnualHourLoop(latitude, solarHour, true, 180, year);
     const aboveSegs: THREE.Vector3[][] = [];
     let cur: THREE.Vector3[] = [];
 
@@ -1192,39 +1204,49 @@ export class HeliodonScene {
   }
 
   public syncState(state: HeliodonState): SolarPosition {
+    const year = state.year ?? getCurrentYear();
     this.pavilionGroup.visible = state.subjectMode === 'pavilion';
     this.seasonalBandGroup.visible = state.showSolarBand;
     this.analemmaGroup.visible = state.showAnalemma;
 
-    if (this.lastLatForSeason === null || Math.abs(state.latitude - this.lastLatForSeason) > 0.005) {
-      this.rebuildSeasonalGeometry(state.latitude);
+    if (
+      this.lastLatForSeason === null ||
+      this.lastYearForSeason !== year ||
+      Math.abs(state.latitude - this.lastLatForSeason) > 0.005
+    ) {
+      this.rebuildSeasonalGeometry(state.latitude, year);
       this.lastLatForSeason = state.latitude;
+      this.lastYearForSeason = year;
     }
 
     if (
       this.lastLatForDay === null ||
       this.lastDayForDay === null ||
+      this.lastYearForDay !== year ||
       Math.abs(state.latitude - this.lastLatForDay) > 0.005 ||
       Math.abs(state.dayOfYear - this.lastDayForDay) > 0.05
     ) {
-      this.rebuildCurrentDayGeometry(state.latitude, state.dayOfYear);
+      this.rebuildCurrentDayGeometry(state.latitude, state.dayOfYear, year);
       this.lastLatForDay = state.latitude;
       this.lastDayForDay = state.dayOfYear;
+      this.lastYearForDay = year;
     }
 
     if (
       state.showAnalemma &&
       (this.lastLatForAnalemma === null ||
         this.lastHourForAnalemma === null ||
+        this.lastYearForAnalemma !== year ||
         Math.abs(state.latitude - this.lastLatForAnalemma) > 0.02 ||
         Math.abs(state.solarHour - this.lastHourForAnalemma) > 0.04)
     ) {
-      this.rebuildAnalemmaGeometry(state.latitude, state.solarHour);
+      this.rebuildAnalemmaGeometry(state.latitude, state.solarHour, year);
       this.lastLatForAnalemma = state.latitude;
       this.lastHourForAnalemma = state.solarHour;
+      this.lastYearForAnalemma = year;
     }
 
-    const pos = computeSolarPosition(state.latitude, state.dayOfYear, state.solarHour);
+    const pos = computeSolarPosition(state.latitude, state.dayOfYear, state.solarHour, year);
     this.updateProtractorAndRays(pos, state.showProtractor);
     return pos;
   }

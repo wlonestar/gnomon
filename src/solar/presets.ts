@@ -1,3 +1,10 @@
+import {
+  computeSolarTermsForYear,
+  getCurrentYear,
+  type SolarTermId,
+  type SolarTermInstant,
+} from './astronomy';
+
 export interface LatitudeDetent {
   id: string;
   name: string;
@@ -5,44 +12,29 @@ export interface LatitudeDetent {
   latitude: number;
 }
 
-export interface SolarTermDetent {
-  id: 'vernal' | 'summer' | 'autumn' | 'winter';
-  name: string;
-  dayOfYear: number;
-  dateLabel: string;
+export interface SolarTermDetent extends SolarTermInstant {
   colorToken: string;
 }
 
-export const SOLAR_TERMS: readonly SolarTermDetent[] = [
-  {
-    id: 'vernal',
-    name: '春分',
-    dayOfYear: 80,
-    dateLabel: '3月21日',
-    colorToken: 'var(--curve-equinox)',
-  },
-  {
-    id: 'summer',
-    name: '夏至',
-    dayOfYear: 172,
-    dateLabel: '6月21日',
-    colorToken: 'var(--curve-summer)',
-  },
-  {
-    id: 'autumn',
-    name: '秋分',
-    dayOfYear: 266,
-    dateLabel: '9月23日',
-    colorToken: 'var(--curve-equinox)',
-  },
-  {
-    id: 'winter',
-    name: '冬至',
-    dayOfYear: 355,
-    dateLabel: '12月21日',
-    colorToken: 'var(--curve-winter)',
-  },
-] as const;
+const SOLAR_TERM_COLOR_TOKENS: Record<SolarTermId, string> = {
+  vernal: 'var(--curve-equinox)',
+  summer: 'var(--curve-summer)',
+  autumn: 'var(--curve-equinox)',
+  winter: 'var(--curve-winter)',
+};
+
+export function getSolarTermDetents(
+  year = getCurrentYear(),
+  timeZone?: string | null
+): SolarTermDetent[] {
+  return computeSolarTermsForYear(year, timeZone).map((term) => ({
+    ...term,
+    colorToken: SOLAR_TERM_COLOR_TOKENS[term.id],
+  }));
+}
+
+/** Current-year solar terms in the runtime default timezone. */
+export const SOLAR_TERMS: readonly SolarTermDetent[] = getSolarTermDetents(getCurrentYear());
 
 /**
  * Five canonical astronomical latitudes ordered South -> North to align with the -90..+90 slider.
