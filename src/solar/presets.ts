@@ -43,13 +43,14 @@ export const SOLAR_TERMS: readonly SolarTermPreset[] = [
   },
 ] as const;
 
+/**
+ * Five canonical astronomical latitudes ordered South -> North to align spatially
+ * with the -90°..+90° latitude slider directly above them.
+ */
 export const LATITUDE_PRESETS: readonly LatitudePreset[] = [
-  { id: 'beijing', name: '北京', latitude: 39.9 },
+  { id: 'south-pole', name: '南极点', latitude: -90.0 },
+  { id: 'tropic-s', name: '南回归线', latitude: -23.44 },
   { id: 'equator', name: '赤道', latitude: 0.0 },
   { id: 'tropic-n', name: '北回归线', latitude: 23.44 },
-  { id: 'shanghai', name: '上海', latitude: 31.23 },
-  { id: 'arctic-circle', name: '北极圈', latitude: 66.56 },
-  { id: 'svalbard', name: '朗伊尔城', latitude: 78.22 },
   { id: 'north-pole', name: '北极点', latitude: 90.0 },
-  { id: 'sydney', name: '悉尼', latitude: -33.87 },
 ] as const;

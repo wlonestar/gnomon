@@ -551,10 +551,10 @@ input[type='range'].draft-range::-moz-range-thumb {
   margin-top: 1px;
 }
 
-/* Latitude preset chips */
+/* 5 canonical astronomical latitude chips aligned with -90..+90 slider */
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   margin-top: 6px;
 }
@@ -564,8 +564,8 @@ input[type='range'].draft-range::-moz-range-thumb {
   border: 1px solid var(--rule-subtle);
   background: var(--bg-elevated);
   color: var(--ink-primary);
-  padding: 4px 3px;
-  min-height: 36px;
+  padding: 4px 2px;
+  min-height: 38px;
   border-radius: var(--radius-xs);
   cursor: pointer;
   display: flex;
@@ -597,7 +597,7 @@ input[type='range'].draft-range::-moz-range-thumb {
 }
 
 .chip-name {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.15;
   white-space: nowrap;
@@ -608,9 +608,167 @@ input[type='range'].draft-range::-moz-range-thumb {
 
 .chip-lat {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   opacity: 0.78;
   font-variant-numeric: tabular-nums;
+}
+
+/* Searchable global city combobox */
+.city-combobox {
+  position: relative;
+  margin-top: 7px;
+}
+
+.city-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.city-search-icon {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.city-input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 28px 6px 28px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.3;
+  transition-property: border-color, background-color;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.city-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.city-input:focus {
+  outline: 2px solid var(--accent-sun);
+  outline-offset: -1px;
+  border-color: var(--accent-sun);
+}
+
+.city-clear-btn {
+  position: absolute;
+  right: 4px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.city-clear-btn[hidden] {
+  display: none;
+}
+
+@media (hover: hover) {
+  .city-clear-btn:hover {
+    color: var(--ink-primary);
+    background: var(--bg-panel);
+  }
+}
+
+.city-listbox {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 228px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-md);
+  padding: 3px;
+}
+
+.city-listbox[hidden] {
+  display: none;
+}
+
+.city-option {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  padding: 6px 8px;
+  min-height: 36px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  transition-property: background-color, color;
+  transition-duration: 100ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.city-option.is-highlighted {
+  background: var(--bg-panel);
+}
+
+.city-option-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.city-option-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.city-option-country {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-option-lat {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.city-empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 
 /* Solar term quick jump buttons */
@@ -864,12 +1022,21 @@ input[type='range'].draft-range::-moz-range-thumb {
   }
 
   .preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   .chip-btn,
   .term-btn {
     min-height: 40px;
+  }
+
+  .city-input {
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  .city-option {
+    min-height: 42px;
   }
 }
 

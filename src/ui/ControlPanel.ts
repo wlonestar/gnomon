@@ -6,7 +6,12 @@ import {
   formatSolarTime,
   type SolarPosition,
 } from '../solar/astronomy';
-import { LATITUDE_PRESETS, SOLAR_TERMS } from '../solar/presets';
+import {
+  searchLocalCities,
+  searchRemoteCities,
+  type WorldCity,
+} from '../solar/cities';
+import { LATITUDE_PRESETS, SOLAR_TERMS, type LatitudePreset } from '../solar/presets';
 import type { CameraPreset, SubjectMode } from '../scene/HeliodonScene';
 import { AltitudeChart } from './AltitudeChart';
 
@@ -14,6 +19,7 @@ export type PlayMode = 'idle' | 'day' | 'year';
 
 export interface AppState {
   latitude: number;
+  locationName: string | null;
   dayOfYear: number;
   solarHour: number;
   cameraPreset: CameraPreset;
@@ -28,7 +34,8 @@ export interface AppState {
 
 export interface UIHandlers {
   onLatitudeInput: (lat: number) => void;
-  onLatitudePreset: (lat: number) => void;
+  onLatitudePreset: (preset: LatitudePreset) => void;
+  onCitySelect: (city: WorldCity) => void;
   onDayInput: (day: number) => void;
   onSolarTermSelect: (day: number) => void;
   onHourInput: (hour: number) => void;
@@ -68,6 +75,18 @@ export class HeliodonUI {
   private hourReadoutEl: HTMLElement;
   private daylightBarFill: HTMLElement;
 
+  // City search combobox
+  private cityComboboxEl: HTMLElement;
+  private cityInput: HTMLInputElement;
+  private cityClearBtn: HTMLButtonElement;
+  private cityListbox: HTMLElement;
+  private cityResults: WorldCity[] = [];
+  private activeCityIndex = -1;
+  private isCityListOpen = false;
+  private isSearchingRemote = false;
+  private remoteDebounceId: number | null = null;
+  private remoteAbortController: AbortController | null = null;
+
   // Interactive button sets
   private latButtons: Map<string, HTMLButtonElement> = new Map();
   private termButtons: Map<string, HTMLButtonElement> = new Map();
@@ -79,7 +98,11 @@ export class HeliodonUI {
   private daytimeCheckbox: HTMLInputElement;
   private layerBtns: Record<'protractor' | 'band' | 'analemma', HTMLButtonElement>;
 
+  private handlers: UIHandlers;
+
   constructor(root: HTMLElement, handlers: UIHandlers) {
+    this.handlers = handlers;
+
     root.innerHTML = `
       <div class="workbench">
         <main id="main-viewport" class="stage" aria-label="3D 日照仪画布">
@@ -164,7 +187,7 @@ export class HeliodonUI {
           <section class="rail-section">
             <div class="section-header">
               <label class="slider-label" for="lat-slider">纬度</label>
-              <span class="section-value" data-lat-readout>39.9° N</span>
+              <span class="section-value" data-lat-readout>北京 · 39.9° N</span>
             </div>
 
             <div class="slider-block">
@@ -190,6 +213,43 @@ export class HeliodonUI {
             </div>
 
             <div class="preset-grid" data-lat-presets></div>
+
+            <div class="city-combobox" data-city-combobox>
+              <div class="city-input-wrap">
+                <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
+                  <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                </svg>
+                <input
+                  type="text"
+                  class="city-input"
+                  data-city-input
+                  role="combobox"
+                  aria-label="搜索全球城市"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="city-listbox"
+                  placeholder="搜索全球城市"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button
+                  type="button"
+                  class="city-clear-btn"
+                  data-city-clear
+                  aria-label="清空搜索"
+                  hidden
+                >×</button>
+              </div>
+              <div
+                id="city-listbox"
+                class="city-listbox"
+                data-city-listbox
+                role="listbox"
+                aria-label="城市列表"
+                hidden
+              ></div>
+            </div>
           </section>
 
           <section class="rail-section">
@@ -308,26 +368,41 @@ export class HeliodonUI {
     this.playYearBtn = q<HTMLButtonElement>('[data-play-year]');
     this.daytimeCheckbox = q<HTMLInputElement>('[data-daytime-only]');
 
+    this.cityComboboxEl = q('[data-city-combobox]');
+    this.cityInput = q<HTMLInputElement>('[data-city-input]');
+    this.cityClearBtn = q<HTMLButtonElement>('[data-city-clear]');
+    this.cityListbox = q('[data-city-listbox]');
+
     this.layerBtns = {
       protractor: q<HTMLButtonElement>('[data-layer="protractor"]'),
       band: q<HTMLButtonElement>('[data-layer="band"]'),
       analemma: q<HTMLButtonElement>('[data-layer="analemma"]'),
     };
 
-    // Populate latitude presets
+    // Populate 5 canonical astronomical latitudes
     const latPresetGrid = q('[data-lat-presets]');
     for (const preset of LATITUDE_PRESETS) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip-btn';
+      const degText =
+        preset.latitude === 0
+          ? '0°'
+          : `${Math.abs(preset.latitude) === 90 ? '90' : Math.abs(preset.latitude).toFixed(1)}°${preset.latitude > 0 ? 'N' : 'S'}`;
       btn.innerHTML = `
         <span class="chip-name">${preset.name}</span>
-        <span class="chip-lat">${preset.latitude === 0 ? '0°' : `${Math.abs(preset.latitude).toFixed(1)}°${preset.latitude > 0 ? 'N' : 'S'}`}</span>
+        <span class="chip-lat">${degText}</span>
       `;
-      btn.addEventListener('click', () => handlers.onLatitudePreset(preset.latitude));
+      btn.addEventListener('click', () => {
+        this.closeCityList();
+        handlers.onLatitudePreset(preset);
+      });
       latPresetGrid.appendChild(btn);
       this.latButtons.set(preset.id, btn);
     }
+
+    // Bind searchable world city combobox
+    this.bindCitySearch();
 
     // Populate 4 solar terms
     const termGrid = q('[data-term-grid]');
@@ -390,18 +465,234 @@ export class HeliodonUI {
     });
   }
 
+  private bindCitySearch(): void {
+    this.cityInput.addEventListener('focus', () => {
+      this.openCityList();
+      this.refreshCityResults(this.cityInput.value);
+    });
+
+    this.cityInput.addEventListener('input', () => {
+      const query = this.cityInput.value;
+      this.cityClearBtn.hidden = query.length === 0;
+      this.openCityList();
+      this.refreshCityResults(query);
+    });
+
+    this.cityInput.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!this.isCityListOpen) {
+          this.openCityList();
+          this.refreshCityResults(this.cityInput.value);
+          return;
+        }
+        if (this.cityResults.length > 0) {
+          this.activeCityIndex = (this.activeCityIndex + 1) % this.cityResults.length;
+          this.renderCityOptions();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (this.cityResults.length > 0) {
+          this.activeCityIndex =
+            (this.activeCityIndex - 1 + this.cityResults.length) % this.cityResults.length;
+          this.renderCityOptions();
+        }
+      } else if (e.key === 'Enter') {
+        if (this.isCityListOpen && this.cityResults.length > 0) {
+          e.preventDefault();
+          const idx = this.activeCityIndex >= 0 ? this.activeCityIndex : 0;
+          const chosen = this.cityResults[idx];
+          if (chosen) this.selectCity(chosen);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeCityList();
+        this.cityInput.blur();
+      }
+    });
+
+    this.cityClearBtn.addEventListener('click', () => {
+      this.cityInput.value = '';
+      this.cityClearBtn.hidden = true;
+      this.cityInput.focus();
+      this.refreshCityResults('');
+    });
+
+    // Close dropdown on outside pointer down
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.isCityListOpen) return;
+      if (!this.cityComboboxEl.contains(e.target as Node)) {
+        this.closeCityList();
+      }
+    });
+  }
+
+  private openCityList(): void {
+    this.isCityListOpen = true;
+    this.cityListbox.hidden = false;
+    this.cityInput.setAttribute('aria-expanded', 'true');
+  }
+
+  private closeCityList(): void {
+    this.isCityListOpen = false;
+    this.cityListbox.hidden = true;
+    this.cityInput.setAttribute('aria-expanded', 'false');
+    this.activeCityIndex = -1;
+    this.cancelRemoteSearch();
+  }
+
+  private cancelRemoteSearch(): void {
+    if (this.remoteDebounceId !== null) {
+      window.clearTimeout(this.remoteDebounceId);
+      this.remoteDebounceId = null;
+    }
+    if (this.remoteAbortController) {
+      this.remoteAbortController.abort();
+      this.remoteAbortController = null;
+    }
+    this.isSearchingRemote = false;
+  }
+
+  private refreshCityResults(rawQuery: string): void {
+    this.cancelRemoteSearch();
+    const query = rawQuery.trim();
+    const local = searchLocalCities(query, 10);
+    this.cityResults = local;
+    this.activeCityIndex = local.length > 0 ? 0 : -1;
+
+    const hasExactLocal = local.some(
+      (c) => c.nameZh.toLowerCase() === query.toLowerCase() || c.nameEn.toLowerCase() === query.toLowerCase()
+    );
+    if (query.length >= 2 && !hasExactLocal && local.length < 3) {
+      this.isSearchingRemote = true;
+      this.renderCityOptions();
+
+      this.remoteDebounceId = window.setTimeout(async () => {
+        const controller = new AbortController();
+        this.remoteAbortController = controller;
+        try {
+          const remote = await searchRemoteCities(query, controller.signal);
+          if (controller.signal.aborted) return;
+
+          // Merge remote matches without duplicating existing local cities nearby
+          const merged = [...local];
+          for (const rc of remote) {
+            const dup = merged.some(
+              (lc) =>
+                (lc.nameZh.toLowerCase() === rc.nameZh.toLowerCase() ||
+                  lc.nameEn.toLowerCase() === rc.nameEn.toLowerCase()) &&
+                Math.abs(lc.lat - rc.lat) < 0.35
+            );
+            if (!dup) merged.push(rc);
+          }
+          this.cityResults = merged.slice(0, 10);
+          this.activeCityIndex = this.cityResults.length > 0 ? 0 : -1;
+        } catch {
+          // Offline or aborted: keep local results silently
+        } finally {
+          if (!controller.signal.aborted) {
+            this.isSearchingRemote = false;
+            this.renderCityOptions();
+          }
+        }
+      }, 260);
+    } else {
+      this.isSearchingRemote = false;
+      this.renderCityOptions();
+    }
+  }
+
+  private selectCity(city: WorldCity): void {
+    this.cityInput.value = '';
+    this.cityClearBtn.hidden = true;
+    this.closeCityList();
+    this.cityInput.blur();
+    this.handlers.onCitySelect(city);
+  }
+
+  private renderCityOptions(): void {
+    this.cityListbox.innerHTML = '';
+
+    if (this.cityResults.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'city-empty';
+      empty.textContent = this.isSearchingRemote ? '检索中...' : '无匹配城市';
+      this.cityListbox.appendChild(empty);
+      return;
+    }
+
+    this.cityResults.forEach((city, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'city-option';
+      if (idx === this.activeCityIndex) {
+        btn.classList.add('is-highlighted');
+      }
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(idx === this.activeCityIndex));
+
+      const left = document.createElement('span');
+      left.className = 'city-option-main';
+
+      const name = document.createElement('span');
+      name.className = 'city-option-name';
+      name.textContent = city.nameZh;
+      left.appendChild(name);
+
+      if (city.countryZh) {
+        const meta = document.createElement('span');
+        meta.className = 'city-option-country';
+        meta.textContent = city.countryZh;
+        left.appendChild(meta);
+      }
+
+      const lat = document.createElement('span');
+      lat.className = 'city-option-lat';
+      lat.textContent = formatLatitudeZh(city.lat);
+
+      btn.append(left, lat);
+
+      btn.addEventListener('pointerdown', (e) => {
+        // Prevent input blur before selection completes on desktop/touch
+        e.preventDefault();
+      });
+      btn.addEventListener('click', () => this.selectCity(city));
+      btn.addEventListener('pointerenter', () => {
+        this.activeCityIndex = idx;
+        this.cityListbox.querySelectorAll('.city-option').forEach((el, i) => {
+          el.classList.toggle('is-highlighted', i === idx);
+          el.setAttribute('aria-selected', String(i === idx));
+        });
+      });
+
+      this.cityListbox.appendChild(btn);
+    });
+
+    if (this.isSearchingRemote) {
+      const loading = document.createElement('div');
+      loading.className = 'city-empty';
+      loading.textContent = '检索更多城市...';
+      this.cityListbox.appendChild(loading);
+    }
+  }
+
   public render(state: AppState, pos: SolarPosition): void {
     const summary = computeDaySummary(state.latitude, state.dayOfYear);
     const dateInfo = dayOfYearToDate(state.dayOfYear);
 
-    const matchedPreset = LATITUDE_PRESETS.find((p) => Math.abs(p.latitude - state.latitude) < 0.35);
-    const parts = [
-      ...(matchedPreset ? [matchedPreset.name] : []),
-      formatLatitudeZh(state.latitude),
+    const matchedCanonical = LATITUDE_PRESETS.find(
+      (p) => Math.abs(p.latitude - state.latitude) < 0.2
+    );
+    const activeLabel = state.locationName ?? matchedCanonical?.name ?? null;
+    const latStr = formatLatitudeZh(state.latitude);
+
+    const subtitleParts = [
+      ...(activeLabel ? [activeLabel] : []),
+      latStr,
       dateInfo.labelZh,
       formatSolarTime(state.solarHour),
     ];
-    this.plateSubtitleEl.textContent = parts.join(' · ');
+    this.plateSubtitleEl.textContent = subtitleParts.join(' · ');
 
     // Primary Hero Metrics
     this.altValueEl.textContent = `${pos.altitudeDeg.toFixed(1)}°`;
@@ -409,7 +700,7 @@ export class HeliodonUI {
     this.azValueEl.textContent = `${pos.azimuthDeg.toFixed(1)}°`;
     this.azSubEl.textContent = pos.azimuthLabelZh;
 
-    // Show status pill only for boundary states (polar day/night or below horizon)
+    // Show status pill only for boundary states
     if (summary.polarState === 'polar-day') {
       this.altStatusEl.textContent = '极昼';
       this.altStatusEl.className = 'status-pill polar-day';
@@ -454,7 +745,7 @@ export class HeliodonUI {
 
     // Sliders & readouts
     this.latSlider.value = state.latitude.toFixed(1);
-    this.latReadoutEl.textContent = formatLatitudeZh(state.latitude);
+    this.latReadoutEl.textContent = activeLabel ? `${activeLabel} · ${latStr}` : latStr;
     this.daySlider.value = String(Math.round(state.dayOfYear));
     this.dayReadoutEl.textContent = dateInfo.labelZh;
     this.hourSlider.value = state.solarHour.toFixed(2);
@@ -474,10 +765,10 @@ export class HeliodonUI {
       this.daylightBarFill.style.width = `${Math.max(0, widthPct)}%`;
     }
 
-    // Active chip states
+    // Active canonical latitude chip states
     for (const preset of LATITUDE_PRESETS) {
       const btn = this.latButtons.get(preset.id);
-      if (btn) btn.classList.toggle('is-active', Math.abs(preset.latitude - state.latitude) < 0.35);
+      if (btn) btn.classList.toggle('is-active', Math.abs(preset.latitude - state.latitude) < 0.2);
     }
 
     for (const term of SOLAR_TERMS) {

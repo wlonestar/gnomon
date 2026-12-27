@@ -126,7 +126,7 @@ export function formatDurationHours(hours: number): string {
 
 export function formatLatitudeZh(latitudeDeg: number): string {
   const abs = Math.abs(latitudeDeg);
-  if (abs < 0.05) return '0.0° 赤道';
+  if (abs < 0.05) return '0.0°';
   return latitudeDeg > 0 ? `${abs.toFixed(1)}° N` : `${abs.toFixed(1)}° S`;
 }
 

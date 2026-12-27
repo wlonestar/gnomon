@@ -12,6 +12,7 @@ if (!appRoot) {
 // Initial state: Beijing (39.9 N), Summer Solstice (Jun 21), 10:30 AM (dramatic crisp shadow & clear angle wedge)
 const state: AppState = {
   latitude: 39.9,
+  locationName: '北京',
   dayOfYear: 172,
   solarHour: 10.5,
   cameraPreset: 'perspective',
@@ -44,14 +45,26 @@ const ui = new HeliodonUI(appRoot, {
   onLatitudeInput(lat) {
     tween.latitude = null;
     state.latitude = lat;
+    state.locationName = null;
     sync();
   },
-  onLatitudePreset(lat) {
+  onLatitudePreset(preset) {
+    state.locationName = preset.name;
     if (prefersReducedMotion()) {
-      state.latitude = lat;
+      state.latitude = preset.latitude;
       tween.latitude = null;
     } else {
-      tween.latitude = lat;
+      tween.latitude = preset.latitude;
+    }
+    sync();
+  },
+  onCitySelect(city) {
+    state.locationName = city.nameZh;
+    if (prefersReducedMotion()) {
+      state.latitude = city.lat;
+      tween.latitude = null;
+    } else {
+      tween.latitude = city.lat;
     }
     sync();
   },
