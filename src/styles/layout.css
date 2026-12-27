@@ -967,6 +967,12 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
     overflow: visible;
   }
 
+  /* Temporary bottom runway while mobile city search is open so window.scrollBy can lift
+     the input + dropdown cleanly above the iOS/Android soft keyboard on the very first tap. */
+  .workbench.is-mobile-search-open {
+    padding-bottom: 56vh;
+  }
+
   .stage {
     height: clamp(350px, 104vw, 460px);
     min-height: 350px;
