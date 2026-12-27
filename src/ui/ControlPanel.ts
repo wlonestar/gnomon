@@ -123,6 +123,9 @@ export class HeliodonUI {
   private remoteAbortController: AbortController | null = null;
   private revealTimerId: number | null = null;
   private blurTimerId: number | null = null;
+  private debugHudEl: HTMLElement | null = null;
+  private debugEvents: string[] = [];
+  private debugStartMs = performance.now();
 
   // Interactive button sets
   private cameraButtons: Map<CameraPreset, HTMLButtonElement> = new Map();
@@ -407,6 +410,9 @@ export class HeliodonUI {
     this.buildDayDetents(q('[data-day-notches]'), q('[data-day-ruler]'));
     this.buildHourNoonNotch(q('[data-hour-notches]'));
 
+    // Optional read-only diagnostic overlay gated behind ?debug=search
+    this.initSearchDebugHud();
+
     // Bind searchable world city combobox
     this.bindCitySearch();
 
@@ -471,7 +477,7 @@ export class HeliodonUI {
       labelBtn.style.left = pos;
       labelBtn.textContent = preset.shortLabel;
       labelBtn.addEventListener('click', () => {
-        this.closeCityList();
+        this.closeCityList('lat-detent');
         this.handlers.onLatitudePreset(preset);
       });
       rulerEl.appendChild(labelBtn);
@@ -613,34 +619,87 @@ export class HeliodonUI {
     });
   }
 
+  private initSearchDebugHud(): void {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('debug') !== 'search') return;
+
+    const hud = document.createElement('div');
+    hud.setAttribute('aria-hidden', 'true');
+    hud.style.cssText =
+      'position:fixed;top:4px;left:4px;right:4px;z-index:9999;pointer-events:none;' +
+      'background:rgba(28,23,17,0.92);color:#f6f1e5;font:10.5px/1.35 ui-monospace,Menlo,monospace;' +
+      'padding:6px 8px;border-radius:4px;white-space:pre-wrap;word-break:break-all;';
+    document.body.appendChild(hud);
+    this.debugHudEl = hud;
+
+    window.addEventListener('error', (e) => this.logDebug(`ERR:${e.message}`));
+    window.addEventListener('unhandledrejection', (e) =>
+      this.logDebug(`REJ:${String(e.reason).slice(0, 60)}`)
+    );
+    this.logDebug('init');
+  }
+
+  private logDebug(event: string): void {
+    if (!this.debugHudEl) return;
+    const dt = Math.round(performance.now() - this.debugStartMs);
+    this.debugEvents.push(`+${dt}ms ${event}`);
+    if (this.debugEvents.length > 8) this.debugEvents.shift();
+    this.renderDebugHud();
+    window.setTimeout(() => this.renderDebugHud(), 420);
+  }
+
+  private renderDebugHud(): void {
+    if (!this.debugHudEl) return;
+    const cs = window.getComputedStyle(this.cityListbox);
+    const lb = this.cityListbox.getBoundingClientRect();
+    const inp = this.cityInput.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const line1 =
+      `probe=v1 open=${this.isCityListOpen} hid=${this.cityListbox.hidden} ` +
+      `ch=${this.cityListbox.children.length} act=${document.activeElement === this.cityInput} ` +
+      `wb=${this.workbenchEl.classList.contains('is-mobile-search-open')}`;
+    const line2 =
+      `disp=${cs.display} lb=${Math.round(lb.top)}..${Math.round(lb.bottom)}(${Math.round(lb.height)}) ` +
+      `in=${Math.round(inp.top)}..${Math.round(inp.bottom)} sy=${Math.round(window.scrollY)} ` +
+      `vv=${Math.round(vv?.height ?? 0)}@${Math.round(vv?.offsetTop ?? 0)}`;
+    this.debugHudEl.textContent = `${line1}\n${line2}\n${this.debugEvents.join('\n')}`;
+  }
+
   private bindCitySearch(): void {
-    const revealDropdown = () => {
+    const revealDropdown = (source: string) => {
       if (this.blurTimerId !== null) {
         window.clearTimeout(this.blurTimerId);
         this.blurTimerId = null;
       }
+      this.logDebug(`reveal(${source})`);
       this.openCityList();
       this.refreshCityResults(this.cityInput.value);
       this.scheduleMobileListReveal();
     };
 
-    this.cityInput.addEventListener('focus', revealDropdown);
+    this.cityInput.addEventListener('touchstart', () => this.logDebug('in.touchstart'), {
+      passive: true,
+    });
+    this.cityInput.addEventListener('focus', () => revealDropdown('focus'));
 
     this.cityInput.addEventListener('click', () => {
+      this.logDebug(`in.click(open=${this.isCityListOpen})`);
       if (!this.isCityListOpen) {
-        revealDropdown();
+        revealDropdown('click');
       } else {
         this.ensureCityListVisible();
       }
     });
 
     this.cityInput.addEventListener('blur', () => {
+      this.logDebug('in.blur');
       if (this.blurTimerId !== null) window.clearTimeout(this.blurTimerId);
       // Delay slightly so touch/click selection on an option finishes before closing
       this.blurTimerId = window.setTimeout(() => {
         this.blurTimerId = null;
         if (!this.selectingCityOption && document.activeElement !== this.cityInput) {
-          this.closeCityList();
+          this.closeCityList('blur-timer');
         }
       }, 160);
     });
@@ -648,6 +707,9 @@ export class HeliodonUI {
     // Re-position dropdown on iOS/Android soft-keyboard slide-up (visualViewport resize)
     if (typeof window !== 'undefined' && window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => {
+        this.logDebug(
+          `vv.resize(${Math.round(window.visualViewport?.height ?? 0)}@${Math.round(window.visualViewport?.offsetTop ?? 0)})`
+        );
         if (this.isCityListOpen && document.activeElement === this.cityInput) {
           this.ensureCityListVisible();
         }
@@ -690,7 +752,7 @@ export class HeliodonUI {
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        this.closeCityList();
+        this.closeCityList('escape');
         this.cityInput.blur();
       }
     });
@@ -703,9 +765,14 @@ export class HeliodonUI {
     });
 
     document.addEventListener('pointerdown', (e) => {
+      const target = e.target as HTMLElement | null;
+      const inBox = target ? this.cityComboboxEl.contains(target) : false;
+      this.logDebug(
+        `doc.pdown(${target?.tagName ?? '?'}.${String(target?.className ?? '').slice(0, 12)} in=${inBox} open=${this.isCityListOpen})`
+      );
       if (!this.isCityListOpen) return;
-      if (!this.cityComboboxEl.contains(e.target as Node)) {
-        this.closeCityList();
+      if (!inBox) {
+        this.closeCityList('outside-pointerdown');
       }
     });
   }
@@ -717,9 +784,10 @@ export class HeliodonUI {
     if (window.innerWidth <= 960) {
       this.workbenchEl.classList.add('is-mobile-search-open');
     }
+    this.logDebug('open()');
   }
 
-  private closeCityList(): void {
+  private closeCityList(reason = 'unknown'): void {
     this.isCityListOpen = false;
     this.cityListbox.hidden = true;
     this.cityListbox.style.maxHeight = '';
@@ -731,6 +799,7 @@ export class HeliodonUI {
       this.revealTimerId = null;
     }
     this.cancelRemoteSearch();
+    this.logDebug(`close(${reason})`);
   }
 
   private scheduleMobileListReveal(): void {
@@ -848,7 +917,7 @@ export class HeliodonUI {
     this.selectingCityOption = false;
     this.cityInput.value = '';
     this.cityClearBtn.hidden = true;
-    this.closeCityList();
+    this.closeCityList('select');
     this.cityInput.blur();
     this.handlers.onCitySelect(city);
   }
