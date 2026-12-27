@@ -660,10 +660,14 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
   margin-top: 1px;
 }
 
-/* Searchable global city combobox */
+/* Searchable global city combobox (desktop inline) + mobile sheet trigger */
 .city-combobox {
   position: relative;
   margin-top: 8px;
+}
+
+.city-trigger-mobile {
+  display: none;
 }
 
 .city-input-wrap {
@@ -682,6 +686,8 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
 }
 
 .city-input {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   min-height: 34px;
   padding: 6px 28px 6px 28px;
@@ -695,6 +701,11 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
   transition-property: border-color, background-color;
   transition-duration: 130ms;
   transition-timing-function: var(--ease-out);
+}
+
+.city-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .city-input::placeholder {
@@ -816,6 +827,86 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
   text-align: center;
   font-size: 11.5px;
   color: var(--ink-muted);
+}
+
+/* Mobile dedicated top-pinned search sheet */
+.city-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--bg-paper);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+.city-sheet[hidden] {
+  display: none;
+}
+
+.city-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--rule-strong);
+  flex-shrink: 0;
+}
+
+.city-sheet-input-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.city-sheet-cancel {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px 6px;
+  min-height: 40px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.city-sheet-cancel:active {
+  opacity: 0.65;
+}
+
+.city-sheet-list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 10px 44vh;
+}
+
+.city-sheet-list .city-option {
+  min-height: 46px;
+  padding: 10px 10px;
+  border-bottom: 1px solid oklch(0.28 0.02 72 / 0.08);
+  border-radius: 0;
+}
+
+.city-sheet-list .city-option:active {
+  background: var(--bg-panel);
+}
+
+.city-sheet-list .city-option-name {
+  font-size: 14px;
+}
+
+.city-sheet-list .city-option-country {
+  font-size: 12px;
+}
+
+.city-sheet-list .city-option-lat {
+  font-size: 13px;
 }
 
 /* Playback transport bar */
@@ -967,12 +1058,6 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
     overflow: visible;
   }
 
-  /* Temporary bottom runway while mobile city search is open so window.scrollBy can lift
-     the input + dropdown cleanly above the iOS/Android soft keyboard on the very first tap. */
-  .workbench.is-mobile-search-open {
-    padding-bottom: 56vh;
-  }
-
   .stage {
     height: clamp(350px, 104vw, 460px);
     min-height: 350px;
@@ -1014,6 +1099,36 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
     overflow: visible;
     border-left: 0;
     border-top: 1px solid var(--rule-strong);
+  }
+
+  .city-desktop-only {
+    display: none;
+  }
+
+  .city-trigger-mobile {
+    position: relative;
+    appearance: none;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px 8px 30px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-xs);
+    background: var(--bg-elevated);
+    color: var(--ink-muted);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    transition-property: background-color, transform;
+    transition-duration: 120ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .city-trigger-mobile:active {
+    background: var(--bg-paper);
+    transform: scale(0.99);
   }
 
   .city-input {

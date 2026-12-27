@@ -108,24 +108,25 @@ export class HeliodonUI {
   private dayDetentLabels: Map<string, HTMLButtonElement> = new Map();
   private noonNotchEl!: HTMLElement;
 
-  // City search combobox
-  private workbenchEl: HTMLElement;
+  // Desktop inline combobox + Mobile top-pinned search sheet
   private cityComboboxEl: HTMLElement;
   private cityInput: HTMLInputElement;
   private cityClearBtn: HTMLButtonElement;
   private cityListbox: HTMLElement;
+  private mobileTriggerBtn: HTMLButtonElement;
+  private citySheetEl: HTMLElement;
+  private sheetInput: HTMLInputElement;
+  private sheetClearBtn: HTMLButtonElement;
+  private sheetCancelBtn: HTMLButtonElement;
+  private sheetListEl: HTMLElement;
+
   private cityResults: WorldCity[] = [];
   private activeCityIndex = -1;
   private isCityListOpen = false;
+  private isSheetOpen = false;
   private isSearchingRemote = false;
-  private selectingCityOption = false;
   private remoteDebounceId: number | null = null;
   private remoteAbortController: AbortController | null = null;
-  private revealTimerId: number | null = null;
-  private blurTimerId: number | null = null;
-  private debugHudEl: HTMLElement | null = null;
-  private debugEvents: string[] = [];
-  private debugStartMs = performance.now();
 
   // Interactive button sets
   private cameraButtons: Map<CameraPreset, HTMLButtonElement> = new Map();
@@ -246,7 +247,20 @@ export class HeliodonUI {
             </div>
 
             <div class="city-combobox" data-city-combobox>
-              <div class="city-input-wrap">
+              <button
+                type="button"
+                class="city-trigger-mobile"
+                data-city-mobile-trigger
+                aria-haspopup="dialog"
+              >
+                <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
+                  <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                </svg>
+                <span>搜索全球城市</span>
+              </button>
+
+              <div class="city-input-wrap city-desktop-only">
                 <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
                   <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
@@ -274,7 +288,7 @@ export class HeliodonUI {
               </div>
               <div
                 id="city-listbox"
-                class="city-listbox"
+                class="city-listbox city-desktop-only"
                 data-city-listbox
                 role="listbox"
                 aria-label="城市列表"
@@ -364,6 +378,43 @@ export class HeliodonUI {
           </section>
         </aside>
       </div>
+
+      <div
+        class="city-sheet"
+        data-city-sheet
+        role="dialog"
+        aria-modal="true"
+        aria-label="搜索全球城市"
+        hidden
+      >
+        <div class="city-sheet-head">
+          <div class="city-input-wrap city-sheet-input-wrap">
+            <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
+              <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+            <input
+              type="search"
+              enterkeyhint="search"
+              class="city-input"
+              data-sheet-input
+              aria-label="搜索全球城市"
+              placeholder="搜索全球城市"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="city-clear-btn"
+              data-sheet-clear
+              aria-label="清空搜索"
+              hidden
+            >×</button>
+          </div>
+          <button type="button" class="city-sheet-cancel" data-sheet-cancel>取消</button>
+        </div>
+        <div class="city-sheet-list" data-sheet-list role="listbox" aria-label="城市列表"></div>
+      </div>
     `;
 
     const q = <T extends HTMLElement>(sel: string) => root.querySelector(sel) as T;
@@ -393,11 +444,16 @@ export class HeliodonUI {
     this.playYearBtn = q<HTMLButtonElement>('[data-play-year]');
     this.daytimeCheckbox = q<HTMLInputElement>('[data-daytime-only]');
 
-    this.workbenchEl = q('.workbench');
     this.cityComboboxEl = q('[data-city-combobox]');
     this.cityInput = q<HTMLInputElement>('[data-city-input]');
     this.cityClearBtn = q<HTMLButtonElement>('[data-city-clear]');
     this.cityListbox = q('[data-city-listbox]');
+    this.mobileTriggerBtn = q<HTMLButtonElement>('[data-city-mobile-trigger]');
+    this.citySheetEl = q('[data-city-sheet]');
+    this.sheetInput = q<HTMLInputElement>('[data-sheet-input]');
+    this.sheetClearBtn = q<HTMLButtonElement>('[data-sheet-clear]');
+    this.sheetCancelBtn = q<HTMLButtonElement>('[data-sheet-cancel]');
+    this.sheetListEl = q('[data-sheet-list]');
 
     this.layerBtns = {
       protractor: q<HTMLButtonElement>('[data-layer="protractor"]'),
@@ -410,10 +466,7 @@ export class HeliodonUI {
     this.buildDayDetents(q('[data-day-notches]'), q('[data-day-ruler]'));
     this.buildHourNoonNotch(q('[data-hour-notches]'));
 
-    // Optional read-only diagnostic overlay gated behind ?debug=search
-    this.initSearchDebugHud();
-
-    // Bind searchable world city combobox
+    // Bind desktop inline combobox and mobile search sheet
     this.bindCitySearch();
 
     // Bind camera preset buttons
@@ -477,7 +530,7 @@ export class HeliodonUI {
       labelBtn.style.left = pos;
       labelBtn.textContent = preset.shortLabel;
       labelBtn.addEventListener('click', () => {
-        this.closeCityList('lat-detent');
+        this.closeCityList();
         this.handlers.onLatitudePreset(preset);
       });
       rulerEl.appendChild(labelBtn);
@@ -486,7 +539,6 @@ export class HeliodonUI {
   }
 
   private buildDayDetents(notchesEl: HTMLElement, rulerEl: HTMLElement): void {
-    // Subtle Jan 1 origin label at 0%
     const janLabel = document.createElement('span');
     janLabel.className = 'detent-static align-start';
     janLabel.style.left = thumbAlignedLeft(0);
@@ -526,7 +578,6 @@ export class HeliodonUI {
   }
 
   private bindMagneticSliders(): void {
-    // Latitude slider: magnetic detent on pointer drag
     const endLatPointer = () => {
       this.latPointerActive = false;
     };
@@ -561,7 +612,6 @@ export class HeliodonUI {
       this.handlers.onLatitudeInput(Number(raw.toFixed(1)), null);
     });
 
-    // Date slider: magnetic detent on solar terms during pointer drag
     const endDayPointer = () => {
       this.dayPointerActive = false;
     };
@@ -591,7 +641,6 @@ export class HeliodonUI {
       this.handlers.onDayInput(raw);
     });
 
-    // Time slider: subtle magnetic detent at Solar Noon (12:00) during pointer drag
     const endHourPointer = () => {
       this.hourPointerActive = false;
     };
@@ -619,109 +668,25 @@ export class HeliodonUI {
     });
   }
 
-  private initSearchDebugHud(): void {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('debug') !== 'search') return;
-
-    const hud = document.createElement('div');
-    hud.setAttribute('aria-hidden', 'true');
-    hud.style.cssText =
-      'position:fixed;top:4px;left:4px;right:4px;z-index:9999;pointer-events:none;' +
-      'background:rgba(28,23,17,0.92);color:#f6f1e5;font:10.5px/1.35 ui-monospace,Menlo,monospace;' +
-      'padding:6px 8px;border-radius:4px;white-space:pre-wrap;word-break:break-all;';
-    document.body.appendChild(hud);
-    this.debugHudEl = hud;
-
-    window.addEventListener('error', (e) => this.logDebug(`ERR:${e.message}`));
-    window.addEventListener('unhandledrejection', (e) =>
-      this.logDebug(`REJ:${String(e.reason).slice(0, 60)}`)
-    );
-    this.logDebug('init');
-  }
-
-  private logDebug(event: string): void {
-    if (!this.debugHudEl) return;
-    const dt = Math.round(performance.now() - this.debugStartMs);
-    this.debugEvents.push(`+${dt}ms ${event}`);
-    if (this.debugEvents.length > 8) this.debugEvents.shift();
-    this.renderDebugHud();
-    window.setTimeout(() => this.renderDebugHud(), 420);
-  }
-
-  private renderDebugHud(): void {
-    if (!this.debugHudEl) return;
-    const cs = window.getComputedStyle(this.cityListbox);
-    const lb = this.cityListbox.getBoundingClientRect();
-    const inp = this.cityInput.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const line1 =
-      `probe=v1 open=${this.isCityListOpen} hid=${this.cityListbox.hidden} ` +
-      `ch=${this.cityListbox.children.length} act=${document.activeElement === this.cityInput} ` +
-      `wb=${this.workbenchEl.classList.contains('is-mobile-search-open')}`;
-    const line2 =
-      `disp=${cs.display} lb=${Math.round(lb.top)}..${Math.round(lb.bottom)}(${Math.round(lb.height)}) ` +
-      `in=${Math.round(inp.top)}..${Math.round(inp.bottom)} sy=${Math.round(window.scrollY)} ` +
-      `vv=${Math.round(vv?.height ?? 0)}@${Math.round(vv?.offsetTop ?? 0)}`;
-    this.debugHudEl.textContent = `${line1}\n${line2}\n${this.debugEvents.join('\n')}`;
-  }
-
   private bindCitySearch(): void {
-    const revealDropdown = (source: string) => {
-      if (this.blurTimerId !== null) {
-        window.clearTimeout(this.blurTimerId);
-        this.blurTimerId = null;
-      }
-      this.logDebug(`reveal(${source})`);
+    // 1. Desktop inline combobox
+    this.cityInput.addEventListener('focus', () => {
       this.openCityList();
       this.refreshCityResults(this.cityInput.value);
-      this.scheduleMobileListReveal();
-    };
-
-    this.cityInput.addEventListener('touchstart', () => this.logDebug('in.touchstart'), {
-      passive: true,
     });
-    this.cityInput.addEventListener('focus', () => revealDropdown('focus'));
 
     this.cityInput.addEventListener('click', () => {
-      this.logDebug(`in.click(open=${this.isCityListOpen})`);
       if (!this.isCityListOpen) {
-        revealDropdown('click');
-      } else {
-        this.ensureCityListVisible();
+        this.openCityList();
+        this.refreshCityResults(this.cityInput.value);
       }
     });
-
-    this.cityInput.addEventListener('blur', () => {
-      this.logDebug('in.blur');
-      if (this.blurTimerId !== null) window.clearTimeout(this.blurTimerId);
-      // Delay slightly so touch/click selection on an option finishes before closing
-      this.blurTimerId = window.setTimeout(() => {
-        this.blurTimerId = null;
-        if (!this.selectingCityOption && document.activeElement !== this.cityInput) {
-          this.closeCityList('blur-timer');
-        }
-      }, 160);
-    });
-
-    // Re-position dropdown on iOS/Android soft-keyboard slide-up (visualViewport resize)
-    if (typeof window !== 'undefined' && window.visualViewport) {
-      window.visualViewport.addEventListener('resize', () => {
-        this.logDebug(
-          `vv.resize(${Math.round(window.visualViewport?.height ?? 0)}@${Math.round(window.visualViewport?.offsetTop ?? 0)})`
-        );
-        if (this.isCityListOpen && document.activeElement === this.cityInput) {
-          this.ensureCityListVisible();
-        }
-      });
-    }
 
     this.cityInput.addEventListener('input', () => {
       const query = this.cityInput.value;
       this.cityClearBtn.hidden = query.length === 0;
       this.openCityList();
       this.refreshCityResults(query);
-      this.ensureCityListVisible();
     });
 
     this.cityInput.addEventListener('keydown', (e) => {
@@ -734,14 +699,14 @@ export class HeliodonUI {
         }
         if (this.cityResults.length > 0) {
           this.activeCityIndex = (this.activeCityIndex + 1) % this.cityResults.length;
-          this.renderCityOptions();
+          this.renderActiveCityLists();
         }
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (this.cityResults.length > 0) {
           this.activeCityIndex =
             (this.activeCityIndex - 1 + this.cityResults.length) % this.cityResults.length;
-          this.renderCityOptions();
+          this.renderActiveCityLists();
         }
       } else if (e.key === 'Enter') {
         if (this.isCityListOpen && this.cityResults.length > 0) {
@@ -752,7 +717,7 @@ export class HeliodonUI {
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        this.closeCityList('escape');
+        this.closeCityList();
         this.cityInput.blur();
       }
     });
@@ -765,15 +730,42 @@ export class HeliodonUI {
     });
 
     document.addEventListener('pointerdown', (e) => {
-      const target = e.target as HTMLElement | null;
-      const inBox = target ? this.cityComboboxEl.contains(target) : false;
-      this.logDebug(
-        `doc.pdown(${target?.tagName ?? '?'}.${String(target?.className ?? '').slice(0, 12)} in=${inBox} open=${this.isCityListOpen})`
-      );
       if (!this.isCityListOpen) return;
-      if (!inBox) {
-        this.closeCityList('outside-pointerdown');
+      if (!this.cityComboboxEl.contains(e.target as Node)) {
+        this.closeCityList();
       }
+    });
+
+    // 2. Mobile dedicated top-pinned search sheet (zero scroll fighting, list always visible on first tap)
+    this.mobileTriggerBtn.addEventListener('click', () => {
+      this.openMobileSheet();
+    });
+
+    this.sheetCancelBtn.addEventListener('click', () => {
+      this.closeMobileSheet();
+    });
+
+    this.sheetInput.addEventListener('input', () => {
+      const query = this.sheetInput.value;
+      this.sheetClearBtn.hidden = query.length === 0;
+      this.refreshCityResults(query);
+    });
+
+    this.sheetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && this.cityResults.length > 0) {
+        e.preventDefault();
+        this.selectCity(this.cityResults[0]);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeMobileSheet();
+      }
+    });
+
+    this.sheetClearBtn.addEventListener('click', () => {
+      this.sheetInput.value = '';
+      this.sheetClearBtn.hidden = true;
+      this.sheetInput.focus({ preventScroll: true });
+      this.refreshCityResults('');
     });
   }
 
@@ -781,74 +773,36 @@ export class HeliodonUI {
     this.isCityListOpen = true;
     this.cityListbox.hidden = false;
     this.cityInput.setAttribute('aria-expanded', 'true');
-    if (window.innerWidth <= 960) {
-      this.workbenchEl.classList.add('is-mobile-search-open');
-    }
-    this.logDebug('open()');
   }
 
-  private closeCityList(reason = 'unknown'): void {
+  private closeCityList(): void {
     this.isCityListOpen = false;
     this.cityListbox.hidden = true;
-    this.cityListbox.style.maxHeight = '';
     this.cityInput.setAttribute('aria-expanded', 'false');
-    this.workbenchEl.classList.remove('is-mobile-search-open');
     this.activeCityIndex = -1;
-    if (this.revealTimerId !== null) {
-      window.clearTimeout(this.revealTimerId);
-      this.revealTimerId = null;
+    if (!this.isSheetOpen) {
+      this.cancelRemoteSearch();
     }
+  }
+
+  private openMobileSheet(): void {
+    this.isSheetOpen = true;
+    this.sheetInput.value = '';
+    this.sheetClearBtn.hidden = true;
+    this.citySheetEl.hidden = false;
+    this.refreshCityResults('');
+    this.sheetListEl.scrollTop = 0;
+    // Focus synchronously inside the user tap gesture so iOS opens the keyboard cleanly without scrolling the page behind
+    this.sheetInput.focus({ preventScroll: true });
+  }
+
+  private closeMobileSheet(): void {
+    this.isSheetOpen = false;
+    this.citySheetEl.hidden = true;
+    this.sheetInput.value = '';
+    this.sheetClearBtn.hidden = true;
+    this.sheetInput.blur();
     this.cancelRemoteSearch();
-    this.logDebug(`close(${reason})`);
-  }
-
-  private scheduleMobileListReveal(): void {
-    if (window.innerWidth > 960) return;
-    requestAnimationFrame(() => this.ensureCityListVisible());
-    if (this.revealTimerId !== null) window.clearTimeout(this.revealTimerId);
-    // Run again after iOS soft-keyboard animation settles (~300ms)
-    this.revealTimerId = window.setTimeout(() => {
-      this.revealTimerId = null;
-      if (this.isCityListOpen && document.activeElement === this.cityInput) {
-        this.ensureCityListVisible();
-      }
-    }, 320);
-  }
-
-  private ensureCityListVisible(): void {
-    if (!this.isCityListOpen) return;
-    if (window.innerWidth > 960) {
-      this.cityListbox.style.maxHeight = '';
-      return;
-    }
-
-    const vv = window.visualViewport;
-    const vvHeight = vv?.height ?? window.innerHeight;
-    const vvTop = vv?.offsetTop ?? 0;
-
-    // First try scrolling the Latitude section to the top so slider + search + list stay visible
-    const section = this.cityComboboxEl.closest('.rail-section') as HTMLElement | null;
-    const sectionTarget = section ?? this.cityComboboxEl;
-    const sectionRect = sectionTarget.getBoundingClientRect();
-    const desiredSectionTop = vvTop + 8;
-    if (sectionRect.top > desiredSectionTop + 12 || sectionRect.top < vvTop) {
-      window.scrollBy({ top: sectionRect.top - desiredSectionTop, behavior: 'auto' });
-    }
-
-    // If remaining space below input above the soft keyboard is tight (e.g. shorter phones),
-    // scroll the search box itself closer to the top of the visual viewport.
-    let inputRect = this.cityInput.getBoundingClientRect();
-    let availableBelow = Math.floor(vvTop + vvHeight - inputRect.bottom - 12);
-    if (availableBelow < 168) {
-      const desiredInputTop = vvTop + 12;
-      if (inputRect.top > desiredInputTop + 4) {
-        window.scrollBy({ top: inputRect.top - desiredInputTop, behavior: 'auto' });
-        inputRect = this.cityInput.getBoundingClientRect();
-        availableBelow = Math.floor(vvTop + vvHeight - inputRect.bottom - 12);
-      }
-    }
-
-    this.cityListbox.style.maxHeight = `${Math.max(132, Math.min(236, availableBelow))}px`;
   }
 
   private cancelRemoteSearch(): void {
@@ -866,7 +820,7 @@ export class HeliodonUI {
   private refreshCityResults(rawQuery: string): void {
     this.cancelRemoteSearch();
     const query = rawQuery.trim();
-    const local = searchLocalCities(query, 10);
+    const local = searchLocalCities(query, 12);
     this.cityResults = local;
     this.activeCityIndex = local.length > 0 ? 0 : -1;
 
@@ -877,7 +831,7 @@ export class HeliodonUI {
     );
     if (query.length >= 2 && !hasExactLocal && local.length < 3) {
       this.isSearchingRemote = true;
-      this.renderCityOptions();
+      this.renderActiveCityLists();
 
       this.remoteDebounceId = window.setTimeout(async () => {
         const controller = new AbortController();
@@ -896,40 +850,49 @@ export class HeliodonUI {
             );
             if (!dup) merged.push(rc);
           }
-          this.cityResults = merged.slice(0, 10);
+          this.cityResults = merged.slice(0, 12);
           this.activeCityIndex = this.cityResults.length > 0 ? 0 : -1;
         } catch {
           // Offline or aborted: keep local results silently
         } finally {
           if (!controller.signal.aborted) {
             this.isSearchingRemote = false;
-            this.renderCityOptions();
+            this.renderActiveCityLists();
           }
         }
       }, 260);
     } else {
       this.isSearchingRemote = false;
-      this.renderCityOptions();
+      this.renderActiveCityLists();
     }
   }
 
   private selectCity(city: WorldCity): void {
-    this.selectingCityOption = false;
     this.cityInput.value = '';
     this.cityClearBtn.hidden = true;
-    this.closeCityList('select');
+    this.closeCityList();
+    this.closeMobileSheet();
     this.cityInput.blur();
     this.handlers.onCitySelect(city);
   }
 
-  private renderCityOptions(): void {
-    this.cityListbox.innerHTML = '';
+  private renderActiveCityLists(): void {
+    if (this.isCityListOpen) {
+      this.populateCityContainer(this.cityListbox, true);
+    }
+    if (this.isSheetOpen) {
+      this.populateCityContainer(this.sheetListEl, false);
+    }
+  }
+
+  private populateCityContainer(container: HTMLElement, highlightActive: boolean): void {
+    container.innerHTML = '';
 
     if (this.cityResults.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'city-empty';
       empty.textContent = this.isSearchingRemote ? '检索中...' : '无匹配城市';
-      this.cityListbox.appendChild(empty);
+      container.appendChild(empty);
       return;
     }
 
@@ -937,11 +900,11 @@ export class HeliodonUI {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'city-option';
-      if (idx === this.activeCityIndex) {
+      if (highlightActive && idx === this.activeCityIndex) {
         btn.classList.add('is-highlighted');
       }
       btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', String(idx === this.activeCityIndex));
+      btn.setAttribute('aria-selected', String(highlightActive && idx === this.activeCityIndex));
 
       const left = document.createElement('span');
       left.className = 'city-option-main';
@@ -964,35 +927,26 @@ export class HeliodonUI {
 
       btn.append(left, lat);
 
-      btn.addEventListener('pointerdown', (e) => {
-        this.selectingCityOption = true;
-        e.preventDefault();
-      });
-      btn.addEventListener('pointerup', () => {
-        window.setTimeout(() => {
-          this.selectingCityOption = false;
-        }, 0);
-      });
-      btn.addEventListener('pointercancel', () => {
-        this.selectingCityOption = false;
-      });
-      btn.addEventListener('click', () => this.selectCity(city));
-      btn.addEventListener('pointerenter', () => {
-        this.activeCityIndex = idx;
-        this.cityListbox.querySelectorAll('.city-option').forEach((el, i) => {
-          el.classList.toggle('is-highlighted', i === idx);
-          el.setAttribute('aria-selected', String(i === idx));
+      if (highlightActive) {
+        btn.addEventListener('pointerdown', (e) => e.preventDefault());
+        btn.addEventListener('pointerenter', () => {
+          this.activeCityIndex = idx;
+          container.querySelectorAll('.city-option').forEach((el, i) => {
+            el.classList.toggle('is-highlighted', i === idx);
+            el.setAttribute('aria-selected', String(i === idx));
+          });
         });
-      });
+      }
+      btn.addEventListener('click', () => this.selectCity(city));
 
-      this.cityListbox.appendChild(btn);
+      container.appendChild(btn);
     });
 
     if (this.isSearchingRemote) {
       const loading = document.createElement('div');
       loading.className = 'city-empty';
       loading.textContent = '检索更多城市...';
-      this.cityListbox.appendChild(loading);
+      container.appendChild(loading);
     }
   }
 
