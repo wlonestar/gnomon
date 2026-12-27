@@ -1,0 +1,44 @@
+:root {
+  /* Warm archival drafting paper surface hierarchy (OKLCH, >= 4% lightness stepping) */
+  --bg-paper: oklch(0.968 0.011 85);
+  --bg-panel: oklch(0.924 0.015 83);
+  --bg-panel-inset: oklch(0.896 0.016 82);
+  --bg-elevated: oklch(0.986 0.007 86);
+
+  /* Sepia-charcoal ink hierarchy */
+  --ink-primary: oklch(0.225 0.018 70);
+  --ink-secondary: oklch(0.425 0.018 72);
+  --ink-muted: oklch(0.545 0.016 74);
+
+  /* Architectural drafting hairlines */
+  --rule-subtle: oklch(0.28 0.02 72 / 0.13);
+  --rule-strong: oklch(0.28 0.02 72 / 0.28);
+
+  /* Semantic solar & drafting pigment accents */
+  --accent-sun: oklch(0.565 0.175 42);
+  --accent-sun-soft: oklch(0.565 0.175 42 / 0.12);
+  --accent-sun-ink: oklch(0.41 0.135 40);
+
+  --curve-summer: oklch(0.545 0.165 37);
+  --curve-equinox: oklch(0.465 0.088 164);
+  --curve-winter: oklch(0.465 0.105 245);
+  --curve-shadow: oklch(0.365 0.055 248);
+
+  /* Elevation shadows (warm sepia ink shadow) */
+  --shadow-sm: 0 1px 3px oklch(0.22 0.02 70 / 0.1);
+  --shadow-md: 0 4px 14px oklch(0.22 0.02 70 / 0.11), 0 1px 2px oklch(0.22 0.02 70 / 0.08);
+
+  /* Named radius scale */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-pill: 999px;
+
+  /* Typography stacks (no reflex fonts) */
+  --font-serif: 'Noto Serif SC', 'Spectral', 'Songti SC', 'STSong', 'Charter', Georgia, serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  /* Exponential ease-out curve */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
