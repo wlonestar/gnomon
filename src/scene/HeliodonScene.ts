@@ -149,6 +149,8 @@ export class HeliodonScene {
   private bgColorCurrent = new THREE.Color(COLORS.paperDay);
   private bgColorTarget = new THREE.Color(COLORS.paperDay);
   private resizeObserver: ResizeObserver;
+  private lastCanvasWidth = 0;
+  private lastCanvasHeight = 0;
   private rafId = 0;
   private destroyed = false;
 
@@ -167,10 +169,13 @@ export class HeliodonScene {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
+    this.lastCanvasWidth = width;
+    this.lastCanvasHeight = height;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1233,11 +1238,16 @@ export class HeliodonScene {
 
   private handleResize(): void {
     if (this.destroyed) return;
-    const width = Math.max(this.container.clientWidth, 1);
-    const height = Math.max(this.container.clientHeight, 1);
+    const width = Math.max(Math.round(this.container.clientWidth), 1);
+    const height = Math.max(Math.round(this.container.clientHeight), 1);
+    if (width === this.lastCanvasWidth && height === this.lastCanvasHeight) return;
+    this.lastCanvasWidth = width;
+    this.lastCanvasHeight = height;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    // Synchronously repaint after canvas buffer reallocation so the compositor never sees a cleared frame
+    this.renderer.render(this.scene, this.camera);
   }
 
   private animate = (): void => {

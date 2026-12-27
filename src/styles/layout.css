@@ -64,6 +64,10 @@ body {
   cursor: grab;
 }
 
+.stage-canvas canvas {
+  display: block;
+}
+
 .stage-canvas:active {
   cursor: grabbing;
 }
@@ -860,15 +864,18 @@ input[type='range'].draft-range::-moz-range-thumb {
 @media (max-width: 960px) {
   .workbench {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(340px, 52dvh) minmax(0, 1fr);
+    /* Size the 3D stage from viewport width (vw) rather than dynamic viewport height (dvh)
+       so iOS Safari/Chrome address-bar show/hide on scroll never resizes or clears the WebGL canvas. */
+    grid-template-rows: clamp(350px, 104vw, 460px) minmax(0, 1fr);
     height: auto;
-    min-height: 100dvh;
+    min-height: 100vh;
+    min-height: 100svh;
     overflow: visible;
   }
 
   .stage {
-    height: 52dvh;
-    min-height: 340px;
+    height: clamp(350px, 104vw, 460px);
+    min-height: 350px;
   }
 
   .stage-header {
