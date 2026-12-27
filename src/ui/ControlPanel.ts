@@ -11,7 +11,15 @@ import {
   searchRemoteCities,
   type WorldCity,
 } from '../solar/cities';
-import { LATITUDE_PRESETS, SOLAR_TERMS, type LatitudePreset } from '../solar/presets';
+import {
+  DAY_SNAP_RADIUS_DAYS,
+  LATITUDE_PRESETS,
+  LATITUDE_SNAP_RADIUS_DEG,
+  NOON_SNAP_RADIUS_HOURS,
+  snapToDetent,
+  SOLAR_TERMS,
+  type LatitudeDetent,
+} from '../solar/presets';
 import type { CameraPreset, SubjectMode } from '../scene/HeliodonScene';
 import { AltitudeChart } from './AltitudeChart';
 
@@ -33,8 +41,8 @@ export interface AppState {
 }
 
 export interface UIHandlers {
-  onLatitudeInput: (lat: number) => void;
-  onLatitudePreset: (preset: LatitudePreset) => void;
+  onLatitudeInput: (lat: number, snappedName: string | null) => void;
+  onLatitudePreset: (preset: LatitudeDetent) => void;
   onCitySelect: (city: WorldCity) => void;
   onDayInput: (day: number) => void;
   onSolarTermSelect: (day: number) => void;
@@ -46,6 +54,17 @@ export interface UIHandlers {
   onTogglePlay: (mode: 'day' | 'year') => void;
   onSpeedChange: (speed: number) => void;
   onDaytimeOnlyToggle: (checked: boolean) => void;
+}
+
+function triggerHapticDetent(): void {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(6);
+  }
+}
+
+/** Exact CSS left position aligning with native range thumb center (thumb width = 16px). */
+function thumbAlignedLeft(fraction: number): string {
+  return `calc(8px + (100% - 16px) * ${fraction.toFixed(5)})`;
 }
 
 export class HeliodonUI {
@@ -75,6 +94,20 @@ export class HeliodonUI {
   private hourReadoutEl: HTMLElement;
   private daylightBarFill: HTMLElement;
 
+  // Detent visuals & snap tracking (pointer drag snaps; keyboard arrows fine-step)
+  private latPointerActive = false;
+  private dayPointerActive = false;
+  private hourPointerActive = false;
+  private lastLatSnapId: string | null = null;
+  private lastDaySnapId: string | null = null;
+  private lastHourSnapped = false;
+
+  private latDetentNotches: Map<string, HTMLElement> = new Map();
+  private latDetentLabels: Map<string, HTMLButtonElement> = new Map();
+  private dayDetentNotches: Map<string, HTMLElement> = new Map();
+  private dayDetentLabels: Map<string, HTMLButtonElement> = new Map();
+  private noonNotchEl!: HTMLElement;
+
   // City search combobox
   private cityComboboxEl: HTMLElement;
   private cityInput: HTMLInputElement;
@@ -88,8 +121,6 @@ export class HeliodonUI {
   private remoteAbortController: AbortController | null = null;
 
   // Interactive button sets
-  private latButtons: Map<string, HTMLButtonElement> = new Map();
-  private termButtons: Map<string, HTMLButtonElement> = new Map();
   private cameraButtons: Map<CameraPreset, HTMLButtonElement> = new Map();
   private subjectButtons: Map<SubjectMode, HTMLButtonElement> = new Map();
   private speedButtons: Map<number, HTMLButtonElement> = new Map();
@@ -192,6 +223,7 @@ export class HeliodonUI {
 
             <div class="slider-block">
               <div class="range-track-wrap">
+                <div class="detent-notches" data-lat-notches aria-hidden="true"></div>
                 <input
                   id="lat-slider"
                   type="range"
@@ -199,20 +231,12 @@ export class HeliodonUI {
                   data-lat-slider
                   min="-90"
                   max="90"
-                  step="0.1"
+                  step="0.01"
                   value="39.9"
                 />
               </div>
-              <div class="scale-ticks">
-                <span>90°S</span>
-                <span>45°S</span>
-                <span>0°</span>
-                <span>45°N</span>
-                <span>90°N</span>
-              </div>
+              <div class="detent-ruler" data-lat-ruler></div>
             </div>
-
-            <div class="preset-grid" data-lat-presets></div>
 
             <div class="city-combobox" data-city-combobox>
               <div class="city-input-wrap">
@@ -253,14 +277,13 @@ export class HeliodonUI {
           </section>
 
           <section class="rail-section">
-            <div class="term-grid" data-term-grid></div>
-
             <div class="slider-block">
               <div class="slider-head">
                 <label class="slider-label" for="day-slider">日期</label>
                 <span class="slider-readout" data-day-readout>6月21日</span>
               </div>
               <div class="range-track-wrap">
+                <div class="detent-notches" data-day-notches aria-hidden="true"></div>
                 <input
                   id="day-slider"
                   type="range"
@@ -272,13 +295,7 @@ export class HeliodonUI {
                   value="172"
                 />
               </div>
-              <div class="scale-ticks">
-                <span>1月</span>
-                <span>春分</span>
-                <span>夏至</span>
-                <span>秋分</span>
-                <span>冬至</span>
-              </div>
+              <div class="detent-ruler" data-day-ruler></div>
             </div>
 
             <div class="slider-block">
@@ -293,6 +310,7 @@ export class HeliodonUI {
                 <div class="daylight-bar" aria-hidden="true">
                   <div class="daylight-bar-fill" data-daylight-fill></div>
                 </div>
+                <div class="detent-notches" data-hour-notches aria-hidden="true"></div>
                 <input
                   id="hour-slider"
                   type="range"
@@ -379,48 +397,13 @@ export class HeliodonUI {
       analemma: q<HTMLButtonElement>('[data-layer="analemma"]'),
     };
 
-    // Populate 5 canonical astronomical latitudes
-    const latPresetGrid = q('[data-lat-presets]');
-    for (const preset of LATITUDE_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chip-btn';
-      const degText =
-        preset.latitude === 0
-          ? '0°'
-          : `${Math.abs(preset.latitude) === 90 ? '90' : Math.abs(preset.latitude).toFixed(1)}°${preset.latitude > 0 ? 'N' : 'S'}`;
-      btn.innerHTML = `
-        <span class="chip-name">${preset.name}</span>
-        <span class="chip-lat">${degText}</span>
-      `;
-      btn.addEventListener('click', () => {
-        this.closeCityList();
-        handlers.onLatitudePreset(preset);
-      });
-      latPresetGrid.appendChild(btn);
-      this.latButtons.set(preset.id, btn);
-    }
+    // Build proportional detent ticks & clickable ruler labels for Latitude, Date, and Solar Time
+    this.buildLatitudeDetents(q('[data-lat-notches]'), q('[data-lat-ruler]'));
+    this.buildDayDetents(q('[data-day-notches]'), q('[data-day-ruler]'));
+    this.buildHourNoonNotch(q('[data-hour-notches]'));
 
     // Bind searchable world city combobox
     this.bindCitySearch();
-
-    // Populate 4 solar terms
-    const termGrid = q('[data-term-grid]');
-    for (const term of SOLAR_TERMS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'term-btn';
-      btn.innerHTML = `
-        <span class="term-top">
-          <span class="dot" style="background: ${term.colorToken}"></span>
-          <span>${term.name}</span>
-        </span>
-        <span class="term-date">${term.dateLabel}</span>
-      `;
-      btn.addEventListener('click', () => handlers.onSolarTermSelect(term.dayOfYear));
-      termGrid.appendChild(btn);
-      this.termButtons.set(term.id, btn);
-    }
 
     // Bind camera preset buttons
     root.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach((btn) => {
@@ -448,10 +431,9 @@ export class HeliodonUI {
       this.layerBtns[key].addEventListener('click', () => handlers.onToggleLayer(key));
     });
 
-    // Sliders & transport controls
-    this.latSlider.addEventListener('input', () => handlers.onLatitudeInput(Number(this.latSlider.value)));
-    this.daySlider.addEventListener('input', () => handlers.onDayInput(Number(this.daySlider.value)));
-    this.hourSlider.addEventListener('input', () => handlers.onHourInput(Number(this.hourSlider.value)));
+    // Bind sliders with magnetic detent snapping on pointer drag (keyboard arrows stay precise)
+    this.bindMagneticSliders();
+
     q('[data-jump-noon]').addEventListener('click', () => handlers.onJumpNoon());
     this.playDayBtn.addEventListener('click', () => handlers.onTogglePlay('day'));
     this.playYearBtn.addEventListener('click', () => handlers.onTogglePlay('year'));
@@ -462,6 +444,167 @@ export class HeliodonUI {
     // Interactive 2D altitude chart
     this.altitudeChart = new AltitudeChart(q('[data-alt-chart]'), {
       onScrubHour: (hour) => handlers.onHourInput(hour),
+    });
+  }
+
+  private buildLatitudeDetents(notchesEl: HTMLElement, rulerEl: HTMLElement): void {
+    for (const preset of LATITUDE_PRESETS) {
+      const frac = (preset.latitude + 90) / 180;
+      const pos = thumbAlignedLeft(frac);
+
+      const notch = document.createElement('span');
+      notch.className = 'detent-notch';
+      notch.style.left = pos;
+      notchesEl.appendChild(notch);
+      this.latDetentNotches.set(preset.id, notch);
+
+      const labelBtn = document.createElement('button');
+      labelBtn.type = 'button';
+      labelBtn.className = 'detent-label';
+      if (frac <= 0.01) labelBtn.classList.add('align-start');
+      else if (frac >= 0.99) labelBtn.classList.add('align-end');
+      labelBtn.style.left = pos;
+      labelBtn.textContent = preset.shortLabel;
+      labelBtn.addEventListener('click', () => {
+        this.closeCityList();
+        this.handlers.onLatitudePreset(preset);
+      });
+      rulerEl.appendChild(labelBtn);
+      this.latDetentLabels.set(preset.id, labelBtn);
+    }
+  }
+
+  private buildDayDetents(notchesEl: HTMLElement, rulerEl: HTMLElement): void {
+    // Subtle Jan 1 origin label at 0%
+    const janLabel = document.createElement('span');
+    janLabel.className = 'detent-static align-start';
+    janLabel.style.left = thumbAlignedLeft(0);
+    janLabel.textContent = '1月';
+    rulerEl.appendChild(janLabel);
+
+    for (const term of SOLAR_TERMS) {
+      const frac = (term.dayOfYear - 1) / 364;
+      const pos = thumbAlignedLeft(frac);
+
+      const notch = document.createElement('span');
+      notch.className = 'detent-notch';
+      notch.style.left = pos;
+      notch.style.setProperty('--notch-color', term.colorToken);
+      notchesEl.appendChild(notch);
+      this.dayDetentNotches.set(term.id, notch);
+
+      const labelBtn = document.createElement('button');
+      labelBtn.type = 'button';
+      labelBtn.className = 'detent-label';
+      if (frac >= 0.94) labelBtn.classList.add('align-end');
+      labelBtn.style.left = pos;
+      labelBtn.style.setProperty('--notch-color', term.colorToken);
+      labelBtn.innerHTML = `<span class="detent-dot" style="background: ${term.colorToken}"></span>${term.name}`;
+      labelBtn.addEventListener('click', () => this.handlers.onSolarTermSelect(term.dayOfYear));
+      rulerEl.appendChild(labelBtn);
+      this.dayDetentLabels.set(term.id, labelBtn);
+    }
+  }
+
+  private buildHourNoonNotch(notchesEl: HTMLElement): void {
+    const notch = document.createElement('span');
+    notch.className = 'detent-notch';
+    notch.style.left = thumbAlignedLeft(0.5);
+    notchesEl.appendChild(notch);
+    this.noonNotchEl = notch;
+  }
+
+  private bindMagneticSliders(): void {
+    // Latitude slider: magnetic detent on pointer drag
+    const endLatPointer = () => {
+      this.latPointerActive = false;
+    };
+    this.latSlider.addEventListener('pointerdown', () => {
+      this.latPointerActive = true;
+    });
+    this.latSlider.addEventListener('pointerup', endLatPointer);
+    this.latSlider.addEventListener('pointercancel', endLatPointer);
+    this.latSlider.addEventListener('keydown', () => {
+      this.latPointerActive = false;
+    });
+    this.latSlider.addEventListener('input', () => {
+      const raw = Number(this.latSlider.value);
+      if (this.latPointerActive) {
+        const res = snapToDetent(
+          raw,
+          LATITUDE_PRESETS,
+          (p) => p.latitude,
+          LATITUDE_SNAP_RADIUS_DEG
+        );
+        if (res.snapped) {
+          this.latSlider.value = String(res.value);
+          if (this.lastLatSnapId !== res.snapped.id) {
+            this.lastLatSnapId = res.snapped.id;
+            triggerHapticDetent();
+          }
+          this.handlers.onLatitudeInput(res.value, res.snapped.name);
+          return;
+        }
+      }
+      this.lastLatSnapId = null;
+      this.handlers.onLatitudeInput(Number(raw.toFixed(1)), null);
+    });
+
+    // Date slider: magnetic detent on solar terms during pointer drag
+    const endDayPointer = () => {
+      this.dayPointerActive = false;
+    };
+    this.daySlider.addEventListener('pointerdown', () => {
+      this.dayPointerActive = true;
+    });
+    this.daySlider.addEventListener('pointerup', endDayPointer);
+    this.daySlider.addEventListener('pointercancel', endDayPointer);
+    this.daySlider.addEventListener('keydown', () => {
+      this.dayPointerActive = false;
+    });
+    this.daySlider.addEventListener('input', () => {
+      const raw = Number(this.daySlider.value);
+      if (this.dayPointerActive) {
+        const res = snapToDetent(raw, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+        if (res.snapped) {
+          this.daySlider.value = String(res.value);
+          if (this.lastDaySnapId !== res.snapped.id) {
+            this.lastDaySnapId = res.snapped.id;
+            triggerHapticDetent();
+          }
+          this.handlers.onDayInput(res.value);
+          return;
+        }
+      }
+      this.lastDaySnapId = null;
+      this.handlers.onDayInput(raw);
+    });
+
+    // Time slider: subtle magnetic detent at Solar Noon (12:00) during pointer drag
+    const endHourPointer = () => {
+      this.hourPointerActive = false;
+    };
+    this.hourSlider.addEventListener('pointerdown', () => {
+      this.hourPointerActive = true;
+    });
+    this.hourSlider.addEventListener('pointerup', endHourPointer);
+    this.hourSlider.addEventListener('pointercancel', endHourPointer);
+    this.hourSlider.addEventListener('keydown', () => {
+      this.hourPointerActive = false;
+    });
+    this.hourSlider.addEventListener('input', () => {
+      const raw = Number(this.hourSlider.value);
+      if (this.hourPointerActive && Math.abs(raw - 12) <= NOON_SNAP_RADIUS_HOURS) {
+        this.hourSlider.value = '12';
+        if (!this.lastHourSnapped) {
+          this.lastHourSnapped = true;
+          triggerHapticDetent();
+        }
+        this.handlers.onHourInput(12);
+        return;
+      }
+      this.lastHourSnapped = false;
+      this.handlers.onHourInput(raw);
     });
   }
 
@@ -518,7 +661,6 @@ export class HeliodonUI {
       this.refreshCityResults('');
     });
 
-    // Close dropdown on outside pointer down
     document.addEventListener('pointerdown', (e) => {
       if (!this.isCityListOpen) return;
       if (!this.cityComboboxEl.contains(e.target as Node)) {
@@ -561,7 +703,9 @@ export class HeliodonUI {
     this.activeCityIndex = local.length > 0 ? 0 : -1;
 
     const hasExactLocal = local.some(
-      (c) => c.nameZh.toLowerCase() === query.toLowerCase() || c.nameEn.toLowerCase() === query.toLowerCase()
+      (c) =>
+        c.nameZh.toLowerCase() === query.toLowerCase() ||
+        c.nameEn.toLowerCase() === query.toLowerCase()
     );
     if (query.length >= 2 && !hasExactLocal && local.length < 3) {
       this.isSearchingRemote = true;
@@ -574,7 +718,6 @@ export class HeliodonUI {
           const remote = await searchRemoteCities(query, controller.signal);
           if (controller.signal.aborted) return;
 
-          // Merge remote matches without duplicating existing local cities nearby
           const merged = [...local];
           for (const rc of remote) {
             const dup = merged.some(
@@ -653,7 +796,6 @@ export class HeliodonUI {
       btn.append(left, lat);
 
       btn.addEventListener('pointerdown', (e) => {
-        // Prevent input blur before selection completes on desktop/touch
         e.preventDefault();
       });
       btn.addEventListener('click', () => this.selectCity(city));
@@ -680,16 +822,17 @@ export class HeliodonUI {
     const summary = computeDaySummary(state.latitude, state.dayOfYear);
     const dateInfo = dayOfYearToDate(state.dayOfYear);
 
-    const matchedCanonical = LATITUDE_PRESETS.find(
-      (p) => Math.abs(p.latitude - state.latitude) < 0.2
-    );
-    const activeLabel = state.locationName ?? matchedCanonical?.name ?? null;
+    const matchedLat = LATITUDE_PRESETS.find((p) => Math.abs(p.latitude - state.latitude) < 0.08);
+    const matchedTerm = SOLAR_TERMS.find((t) => Math.abs(t.dayOfYear - state.dayOfYear) <= 0.6);
+    const isNoon = Math.abs(state.solarHour - 12) < 0.04;
+
+    const activeLabel = state.locationName ?? matchedLat?.name ?? null;
     const latStr = formatLatitudeZh(state.latitude);
 
     const subtitleParts = [
       ...(activeLabel ? [activeLabel] : []),
       latStr,
-      dateInfo.labelZh,
+      matchedTerm ? `${matchedTerm.name} · ${dateInfo.labelZh}` : dateInfo.labelZh,
       formatSolarTime(state.solarHour),
     ];
     this.plateSubtitleEl.textContent = subtitleParts.join(' · ');
@@ -744,12 +887,34 @@ export class HeliodonUI {
       : '0%';
 
     // Sliders & readouts
-    this.latSlider.value = state.latitude.toFixed(1);
+    this.latSlider.value = state.latitude.toFixed(2);
+    this.latSlider.classList.toggle('is-snapped', Boolean(matchedLat));
     this.latReadoutEl.textContent = activeLabel ? `${activeLabel} · ${latStr}` : latStr;
+
     this.daySlider.value = String(Math.round(state.dayOfYear));
-    this.dayReadoutEl.textContent = dateInfo.labelZh;
+    this.daySlider.classList.toggle('is-snapped', Boolean(matchedTerm));
+    this.dayReadoutEl.textContent = matchedTerm
+      ? `${matchedTerm.name} · ${dateInfo.labelZh}`
+      : dateInfo.labelZh;
+
     this.hourSlider.value = state.solarHour.toFixed(2);
+    this.hourSlider.classList.toggle('is-snapped', isNoon);
     this.hourReadoutEl.textContent = formatSolarTime(state.solarHour);
+
+    // Highlight snapped detent notches & ruler labels
+    for (const preset of LATITUDE_PRESETS) {
+      const active = matchedLat?.id === preset.id;
+      this.latDetentNotches.get(preset.id)?.classList.toggle('is-active', active);
+      this.latDetentLabels.get(preset.id)?.classList.toggle('is-active', active);
+    }
+
+    for (const term of SOLAR_TERMS) {
+      const active = matchedTerm?.id === term.id;
+      this.dayDetentNotches.get(term.id)?.classList.toggle('is-active', active);
+      this.dayDetentLabels.get(term.id)?.classList.toggle('is-active', active);
+    }
+
+    this.noonNotchEl.classList.toggle('is-active', isNoon);
 
     // Daylight band indicator along time slider track
     if (summary.polarState === 'polar-day') {
@@ -763,17 +928,6 @@ export class HeliodonUI {
       const widthPct = ((summary.sunsetHour - summary.sunriseHour) / 24) * 100;
       this.daylightBarFill.style.left = `${leftPct}%`;
       this.daylightBarFill.style.width = `${Math.max(0, widthPct)}%`;
-    }
-
-    // Active canonical latitude chip states
-    for (const preset of LATITUDE_PRESETS) {
-      const btn = this.latButtons.get(preset.id);
-      if (btn) btn.classList.toggle('is-active', Math.abs(preset.latitude - state.latitude) < 0.2);
-    }
-
-    for (const term of SOLAR_TERMS) {
-      const btn = this.termButtons.get(term.id);
-      if (btn) btn.classList.toggle('is-active', Math.abs(term.dayOfYear - state.dayOfYear) <= 1.2);
     }
 
     this.cameraButtons.forEach((btn, key) =>

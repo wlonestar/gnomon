@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { FEATURED_CITIES, searchLocalCities, WORLD_CITIES } from './cities';
-import { LATITUDE_PRESETS } from './presets';
+import {
+  DAY_SNAP_RADIUS_DAYS,
+  LATITUDE_PRESETS,
+  LATITUDE_SNAP_RADIUS_DEG,
+  snapToDetent,
+  SOLAR_TERMS,
+} from './presets';
 
 describe('canonical latitudes and world city search', () => {
   it('provides the five canonical astronomical latitudes ordered South to North', () => {
@@ -14,6 +20,32 @@ describe('canonical latitudes and world city search', () => {
     for (let i = 1; i < LATITUDE_PRESETS.length; i++) {
       expect(LATITUDE_PRESETS[i].latitude).toBeGreaterThan(LATITUDE_PRESETS[i - 1].latitude);
     }
+  });
+
+  it('magnetically snaps latitudes and solar-term dates inside capture radius and releases outside', () => {
+    const tropicHit = snapToDetent(22.1, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
+    expect(tropicHit.snapped?.name).toBe('北回归线');
+    expect(tropicHit.value).toBe(23.44);
+
+    const eqHit = snapToDetent(-1.5, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
+    expect(eqHit.snapped?.name).toBe('赤道');
+    expect(eqHit.value).toBe(0);
+
+    const latFree = snapToDetent(32.1, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
+    expect(latFree.snapped).toBeNull();
+    expect(latFree.value).toBe(32.1);
+
+    const summerHit = snapToDetent(169, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    expect(summerHit.snapped?.name).toBe('夏至');
+    expect(summerHit.value).toBe(172);
+
+    const winterHit = snapToDetent(359, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    expect(winterHit.snapped?.name).toBe('冬至');
+    expect(winterHit.value).toBe(355);
+
+    const dayFree = snapToDetent(200, SOLAR_TERMS, (t) => t.dayOfYear, DAY_SNAP_RADIUS_DAYS);
+    expect(dayFree.snapped).toBeNull();
+    expect(dayFree.value).toBe(200);
   });
 
   it('returns curated featured cities when query is empty', () => {

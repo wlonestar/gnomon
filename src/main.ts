@@ -42,10 +42,10 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const ui = new HeliodonUI(appRoot, {
-  onLatitudeInput(lat) {
+  onLatitudeInput(lat, snappedName) {
     tween.latitude = null;
     state.latitude = lat;
-    state.locationName = null;
+    state.locationName = snappedName;
     sync();
   },
   onLatitudePreset(preset) {
