@@ -39,6 +39,8 @@ export interface AppState {
   locationName: string | null;
   dayOfYear: number;
   solarHour: number;
+  /** Fixed Mean Solar Time (clock-time anchor) so changing date moves the sun along a stationary analemma */
+  meanSolarHour: number;
   cameraPreset: CameraPreset;
   subjectMode: SubjectMode;
   showAnalemma: boolean;
@@ -187,9 +189,15 @@ export class HeliodonUI {
 
           <div class="stage-footer">
             <div class="layer-strip" role="group" aria-label="图层开关">
-              <button type="button" class="layer-toggle is-on" data-layer="protractor">测角扇面</button>
-              <button type="button" class="layer-toggle is-on" data-layer="band">扫掠带</button>
-              <button type="button" class="layer-toggle is-on" data-layer="analemma">日行迹</button>
+              <button type="button" class="layer-toggle is-on" data-layer="protractor">
+                <span class="layer-dot" style="--dot-color: var(--accent-sun)"></span>测角扇面
+              </button>
+              <button type="button" class="layer-toggle is-on" data-layer="band">
+                <span class="layer-dot" style="--dot-color: #c99048"></span>扫掠带
+              </button>
+              <button type="button" class="layer-toggle is-on" data-layer="analemma">
+                <span class="layer-dot" style="--dot-color: #5c4f3d"></span>日行迹
+              </button>
             </div>
           </div>
         </main>

@@ -6,8 +6,10 @@ import {
   computeSolarPosition,
   daysInYear,
   DEG2RAD,
+  equationOfTimeMinutes,
   formatSolarTime,
   getCurrentYear,
+  normalizeHour,
   sampleAnnualHourLoop,
   sampleDailyPath,
   type SolarPosition,
@@ -23,6 +25,7 @@ export interface HeliodonState {
   latitude: number;
   dayOfYear: number;
   solarHour: number;
+  meanSolarHour?: number;
   subjectMode: SubjectMode;
   showAnalemma: boolean;
   showProtractor: boolean;
@@ -49,6 +52,7 @@ const COLORS = {
   bandFill: 0xdba96b,
   altWedge: 0xd96d24,
   azWedge: 0x34628d,
+  analemma: 0x5c4f3d,
   shadowTrace: 0x2f435a,
   brass: 0xb28738,
   bronze: 0x45392a,
@@ -143,7 +147,7 @@ export class HeliodonScene {
   private lastDayForDay: number | null = null;
   private lastYearForDay: number | null = null;
   private lastLatForAnalemma: number | null = null;
-  private lastHourForAnalemma: number | null = null;
+  private lastMeanHourForAnalemma: number | null = null;
   private lastYearForAnalemma: number | null = null;
 
   // Smooth camera transition state
@@ -902,12 +906,13 @@ export class HeliodonScene {
   }
 
   /**
-   * Rebuilds the annual same-clock-time analemma loop on the celestial dome.
+   * Rebuilds the annual same-clock-time analemma (figure-8) loop on the celestial dome.
+   * Fixed in the ground reference frame for `meanSolarHour` so changing date moves the sun along it.
    */
-  private rebuildAnalemmaGeometry(latitude: number, solarHour: number, year: number): void {
+  private rebuildAnalemmaGeometry(latitude: number, meanSolarHour: number, year: number): void {
     disposeGroup(this.analemmaGroup);
 
-    const loop = sampleAnnualHourLoop(latitude, solarHour, true, 180, year);
+    const loop = sampleAnnualHourLoop(latitude, meanSolarHour, true, 180, year);
     const aboveSegs: THREE.Vector3[][] = [];
     let cur: THREE.Vector3[] = [];
 
@@ -930,7 +935,7 @@ export class HeliodonScene {
     for (const seg of aboveSegs) {
       const geo = new THREE.BufferGeometry().setFromPoints(seg);
       const mat = new THREE.LineDashedMaterial({
-        color: 0x5c4f3d,
+        color: COLORS.analemma,
         dashSize: 0.24,
         gapSize: 0.2,
         transparent: true,
@@ -1232,17 +1237,21 @@ export class HeliodonScene {
       this.lastYearForDay = year;
     }
 
+    const meanSolarHour =
+      state.meanSolarHour ??
+      normalizeHour(state.solarHour - equationOfTimeMinutes(state.dayOfYear, year) / 60);
+
     if (
       state.showAnalemma &&
       (this.lastLatForAnalemma === null ||
-        this.lastHourForAnalemma === null ||
+        this.lastMeanHourForAnalemma === null ||
         this.lastYearForAnalemma !== year ||
         Math.abs(state.latitude - this.lastLatForAnalemma) > 0.02 ||
-        Math.abs(state.solarHour - this.lastHourForAnalemma) > 0.04)
+        Math.abs(meanSolarHour - this.lastMeanHourForAnalemma) > 0.005)
     ) {
-      this.rebuildAnalemmaGeometry(state.latitude, state.solarHour, year);
+      this.rebuildAnalemmaGeometry(state.latitude, meanSolarHour, year);
       this.lastLatForAnalemma = state.latitude;
-      this.lastHourForAnalemma = state.solarHour;
+      this.lastMeanHourForAnalemma = meanSolarHour;
       this.lastYearForAnalemma = year;
     }
 

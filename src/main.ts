@@ -3,6 +3,7 @@ import './styles/layout.css';
 import {
   computeDaySummary,
   daysInYear,
+  equationOfTimeMinutes,
   getCurrentYear,
   normalizeDayOfYear,
   normalizeHour,
@@ -23,6 +24,15 @@ const defaultTimeZone = defaultCity?.timeZone ?? 'Asia/Shanghai';
 const initialSummerDay =
   getSolarTermDetents(currentYear, defaultTimeZone).find((t) => t.id === 'summer')?.dayOfYear ??
   172;
+const initialSolarHour = 10.5;
+
+function solarToMeanHour(solarHour: number, dayOfYear: number, year: number): number {
+  return normalizeHour(solarHour - equationOfTimeMinutes(dayOfYear, year) / 60);
+}
+
+function meanToSolarHour(meanSolarHour: number, dayOfYear: number, year: number): number {
+  return normalizeHour(meanSolarHour + equationOfTimeMinutes(dayOfYear, year) / 60);
+}
 
 // Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), current-year Summer Solstice, 10:30 AST
 const state: AppState = {
@@ -32,7 +42,8 @@ const state: AppState = {
   timeZone: defaultTimeZone,
   locationName: defaultCity?.nameZh ?? '北京',
   dayOfYear: initialSummerDay,
-  solarHour: 10.5,
+  solarHour: initialSolarHour,
+  meanSolarHour: solarToMeanHour(initialSolarHour, initialSummerDay, currentYear),
   cameraPreset: 'perspective',
   subjectMode: 'pavilion',
   showAnalemma: true,
@@ -58,6 +69,18 @@ const tween: TweenTarget = {
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Updates date while holding Mean Solar Time fixed so the sun moves along a stationary ground-frame analemma. */
+function setDateKeepingClock(dayOfYear: number): void {
+  state.dayOfYear = dayOfYear;
+  state.solarHour = meanToSolarHour(state.meanSolarHour, state.dayOfYear, state.year);
+}
+
+/** Updates True Solar Time directly and re-anchors the analemma to the new clock time. */
+function setSolarTimeAndAnchor(solarHour: number): void {
+  state.solarHour = normalizeHour(solarHour);
+  state.meanSolarHour = solarToMeanHour(state.solarHour, state.dayOfYear, state.year);
+}
 
 const ui = new HeliodonUI(appRoot, {
   onLatitudeInput(lat, snappedName) {
@@ -94,14 +117,16 @@ const ui = new HeliodonUI(appRoot, {
   },
   onDayInput(day) {
     tween.dayOfYear = null;
+    tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
-    state.dayOfYear = day;
+    setDateKeepingClock(day);
     sync();
   },
   onSolarTermSelect(day) {
+    tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
     if (prefersReducedMotion()) {
-      state.dayOfYear = day;
+      setDateKeepingClock(day);
       tween.dayOfYear = null;
     } else {
       tween.dayOfYear = day;
@@ -111,13 +136,13 @@ const ui = new HeliodonUI(appRoot, {
   onHourInput(hour) {
     tween.solarHour = null;
     if (state.playMode === 'day') state.playMode = 'idle';
-    state.solarHour = normalizeHour(hour);
+    setSolarTimeAndAnchor(hour);
     sync();
   },
   onJumpNoon() {
     if (state.playMode === 'day') state.playMode = 'idle';
     if (prefersReducedMotion()) {
-      state.solarHour = 12;
+      setSolarTimeAndAnchor(12);
       tween.solarHour = null;
     } else {
       tween.solarHour = 12;
@@ -154,7 +179,7 @@ const ui = new HeliodonUI(appRoot, {
           summary.sunsetHour !== null &&
           (state.solarHour < summary.sunriseHour || state.solarHour > summary.sunsetHour)
         ) {
-          state.solarHour = summary.sunriseHour + 0.05;
+          setSolarTimeAndAnchor(summary.sunriseHour + 0.05);
         }
       }
     }
@@ -178,6 +203,7 @@ function sync(): void {
     latitude: state.latitude,
     dayOfYear: state.dayOfYear,
     solarHour: state.solarHour,
+    meanSolarHour: state.meanSolarHour,
     subjectMode: state.subjectMode,
     showAnalemma: state.showAnalemma,
     showProtractor: state.showProtractor,
@@ -198,22 +224,22 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.solarHour = normalizeHour(state.solarHour + 0.25);
+    setSolarTimeAndAnchor(state.solarHour + 0.25);
     sync();
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.solarHour = normalizeHour(state.solarHour - 0.25);
+    setSolarTimeAndAnchor(state.solarHour - 0.25);
     sync();
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + 7, state.year);
+    setDateKeepingClock(normalizeDayOfYear(state.dayOfYear + 7, state.year));
     sync();
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     state.playMode = 'idle';
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear - 7, state.year);
+    setDateKeepingClock(normalizeDayOfYear(state.dayOfYear - 7, state.year));
     sync();
   } else if (e.key === '1') {
     state.cameraPreset = 'perspective';
@@ -258,10 +284,10 @@ function tick(now: number): void {
     if (diff > halfYear) diff -= yearLen;
     if (diff < -halfYear) diff += yearLen;
     if (Math.abs(diff) < 0.12) {
-      state.dayOfYear = tween.dayOfYear;
+      setDateKeepingClock(tween.dayOfYear);
       tween.dayOfYear = null;
     } else {
-      state.dayOfYear = normalizeDayOfYear(state.dayOfYear + diff * alpha, state.year);
+      setDateKeepingClock(normalizeDayOfYear(state.dayOfYear + diff * alpha, state.year));
     }
     dirty = true;
   }
@@ -269,10 +295,10 @@ function tick(now: number): void {
   if (tween.solarHour !== null) {
     const diff = tween.solarHour - state.solarHour;
     if (Math.abs(diff) < 0.015) {
-      state.solarHour = tween.solarHour;
+      setSolarTimeAndAnchor(tween.solarHour);
       tween.solarHour = null;
     } else {
-      state.solarHour += diff * alpha;
+      setSolarTimeAndAnchor(state.solarHour + diff * alpha);
     }
     dirty = true;
   }
@@ -294,14 +320,14 @@ function tick(now: number): void {
       if (next > end || next < start) {
         next = start;
       }
-      state.solarHour = next;
+      setSolarTimeAndAnchor(next);
     } else {
-      state.solarHour = normalizeHour(state.solarHour + hoursPerSec * dt);
+      setSolarTimeAndAnchor(state.solarHour + hoursPerSec * dt);
     }
     dirty = true;
   } else if (state.playMode === 'year') {
     const daysPerSec = 42 * state.playSpeed;
-    state.dayOfYear = normalizeDayOfYear(state.dayOfYear + daysPerSec * dt, state.year);
+    setDateKeepingClock(normalizeDayOfYear(state.dayOfYear + daysPerSec * dt, state.year));
     dirty = true;
   }
 

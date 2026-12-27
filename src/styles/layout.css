@@ -204,9 +204,12 @@ body {
 
 .layer-toggle {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
   font-family: var(--font-sans);
   font-size: 11.5px;
   padding: 4px 9px;
@@ -214,6 +217,19 @@ body {
   border-radius: var(--radius-xs);
   cursor: pointer;
   transition-property: background-color, border-color, color, transform;
+  transition-duration: 130ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.layer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--dot-color, var(--ink-secondary));
+  background: transparent;
+  opacity: 0.4;
+  flex-shrink: 0;
+  transition-property: background-color, opacity;
   transition-duration: 130ms;
   transition-timing-function: var(--ease-out);
 }
@@ -234,6 +250,11 @@ body {
   border-color: var(--rule-strong);
   color: var(--ink-primary);
   font-weight: 500;
+}
+
+.layer-toggle.is-on .layer-dot {
+  background: var(--dot-color, var(--ink-primary));
+  opacity: 1;
 }
 
 /* Right Architectural Drafting Rail */

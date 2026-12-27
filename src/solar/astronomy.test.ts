@@ -6,7 +6,9 @@ import {
   computeSolarTermsForYear,
   dayOfYearToDate,
   daysInYear,
+  equationOfTimeMinutes,
   monthDayToDayOfYear,
+  normalizeHour,
   RAD2DEG,
   solarDeclinationRad,
   solarHourToLocalClock,
@@ -171,5 +173,17 @@ describe('solar astronomy geometry', () => {
     }
     expect(dayOfYearToDate(60, 2028).labelZh).toBe('2月29日');
     expect(dayOfYearToDate(60, 2026).labelZh).toBe('3月1日');
+  });
+
+  it('keeps local standard clock time invariant across the year when meanSolarHour is anchored', () => {
+    const summerDay = monthDayToDayOfYear(6, 21, 2026);
+    const meanHour = normalizeHour(10.5 - equationOfTimeMinutes(summerDay, 2026) / 60);
+
+    for (const month of [1, 2, 4, 6, 9, 11, 12]) {
+      const doy = monthDayToDayOfYear(month, 15, 2026);
+      const ast = normalizeHour(meanHour + equationOfTimeMinutes(doy, 2026) / 60);
+      const local = solarHourToLocalClock(ast, 116.41, doy, 2026, 'Asia/Shanghai');
+      expect(local.timeLabel).toBe('10:46');
+    }
   });
 });
