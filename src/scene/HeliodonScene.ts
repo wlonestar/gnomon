@@ -128,9 +128,9 @@ export class HeliodonScene {
   private rayArrowGroup = new THREE.Group();
 
   // Persistent 3D sprites for live angle readouts
-  private altBadge = createDraftingSprite({ text: '高度角 0.0°', accentColor: '#c44b24', scale: 0.0092 });
-  private azBadge = createDraftingSprite({ text: '方位角 180.0°', accentColor: '#2d5b88', scale: 0.0086 });
-  private shadowBadge = createDraftingSprite({ text: '影长比 1.00×', accentColor: '#2f435a', scale: 0.0084 });
+  private altBadge = createDraftingSprite({ text: 'α 0.0°', accentColor: '#c44b24', scale: 0.009 });
+  private azBadge = createDraftingSprite({ text: 'A 180.0°', accentColor: '#2d5b88', scale: 0.0085 });
+  private shadowBadge = createDraftingSprite({ text: '1.00×', accentColor: '#2f435a', scale: 0.0082 });
 
   // Caching to avoid redundant geometry rebuilds during high-FPS scrub (null = never built yet)
   private lastLatForSeason: number | null = null;
@@ -369,9 +369,9 @@ export class HeliodonScene {
     group.add(new THREE.LineSegments(zCrossGeo, zCrossMat));
 
     const zenithTag = createDraftingSprite({
-      text: '天顶 90°',
+      text: '90°',
       accentColor: '#6f6556',
-      scale: 0.0076,
+      scale: 0.0074,
     });
     zenithTag.sprite.position.set(0, DOME_RADIUS + 0.55, 0);
     group.add(zenithTag.sprite);
@@ -1044,7 +1044,7 @@ export class HeliodonScene {
       this.shadowBadge.sprite.visible = showProtractor && pos.altitudeDeg > 4 && !shadowTip.clipped && shadowTip.length > 0.75;
       if (this.shadowBadge.sprite.visible && pos.shadowRatio !== null) {
         this.shadowBadge.update({
-          text: `影长比 ${pos.shadowRatio.toFixed(2)}×`,
+          text: `${pos.shadowRatio.toFixed(2)}×`,
         });
         this.shadowBadge.sprite.position.set(shadowTip.x, 0.62, shadowTip.z);
       }
@@ -1127,7 +1127,7 @@ export class HeliodonScene {
       // Position live Altitude Badge cleanly along wedge bisector (lifted clear of ground badges)
       const midAlt = altRad * 0.56;
       const badgeR = altRadius + 1.05;
-      this.altBadge.update({ text: `高度角 α ${pos.altitudeDeg.toFixed(1)}°` });
+      this.altBadge.update({ text: `α ${pos.altitudeDeg.toFixed(1)}°` });
       this.altBadge.sprite.position.set(
         ux * badgeR * Math.cos(midAlt),
         Math.max(1.25, badgeR * Math.sin(midAlt) + 0.25),
@@ -1176,7 +1176,7 @@ export class HeliodonScene {
       if (this.azBadge.sprite.visible) {
         const midAz = azRad * 0.5;
         const azBadgeR = azRadius + 0.65;
-        this.azBadge.update({ text: `方位角 ${pos.azimuthDeg.toFixed(1)}°` });
+        this.azBadge.update({ text: `A ${pos.azimuthDeg.toFixed(1)}°` });
         this.azBadge.sprite.position.set(
           azBadgeR * Math.sin(midAz),
           0.35,
@@ -1186,7 +1186,7 @@ export class HeliodonScene {
     } else if (pos.isDaylight && showProtractor && horizLen <= 0.01) {
       // Exact Zenith (90 deg overhead!)
       this.altBadge.sprite.visible = true;
-      this.altBadge.update({ text: '直射天顶 90.0°' });
+      this.altBadge.update({ text: 'α 90.0°' });
       this.altBadge.sprite.position.set(0.9, 4.6, 0);
     }
   }

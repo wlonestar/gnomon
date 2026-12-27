@@ -302,7 +302,7 @@ export class AltitudeChart {
         const ny = this.yOfAlt(summary.noonAltitudeDeg);
         this.noonLabelEl.setAttribute('x', String(this.xOfHour(12)));
         this.noonLabelEl.setAttribute('y', String(Math.max(this.pad.top + 9, ny - 6)));
-        this.noonLabelEl.textContent = `正午 ${summary.noonAltitudeDeg.toFixed(1)}°`;
+        this.noonLabelEl.textContent = `${summary.noonAltitudeDeg.toFixed(1)}°`;
         this.noonLabelEl.style.display = '';
       } else {
         this.noonLabelEl.style.display = 'none';
