@@ -7,6 +7,9 @@ import {
   dayOfYearToDate,
   daysInYear,
   equationOfTimeMinutes,
+  formatIsoDate,
+  formatSolarTime,
+  localClockToSolarHour,
   monthDayToDayOfYear,
   normalizeHour,
   RAD2DEG,
@@ -185,5 +188,31 @@ describe('solar astronomy geometry', () => {
       const local = solarHourToLocalClock(ast, 116.41, doy, 2026, 'Asia/Shanghai');
       expect(local.timeLabel).toBe('10:46');
     }
+  });
+
+  it('round-trips exact HH:MM between local civil clock time and true solar time', () => {
+    // Nanjing 2026-12-27 14:00 UTC+8 -> AST 13:54 -> back to 14:00
+    const njDay = monthDayToDayOfYear(12, 27, 2026);
+    const astNj = localClockToSolarHour(14, 118.8, njDay, 2026, 'Asia/Shanghai');
+    const backNj = solarHourToLocalClock(astNj, 118.8, njDay, 2026, 'Asia/Shanghai');
+    expect(backNj.timeLabel).toBe('14:00');
+    expect(formatSolarTime(astNj)).toBe('13:54');
+
+    // New York DST June (UTC-4) & Dec (UTC-5) exact-minute round-trip
+    for (const [m, d, h, min, expectedOffset] of [
+      [6, 21, 14, 23, 'UTC-4'],
+      [12, 21, 9, 5, 'UTC-5'],
+    ] as const) {
+      const doy = monthDayToDayOfYear(m, d, 2026);
+      const targetLocal = h + min / 60;
+      const ast = localClockToSolarHour(targetLocal, -74.01, doy, 2026, 'America/New_York');
+      const back = solarHourToLocalClock(ast, -74.01, doy, 2026, 'America/New_York');
+      expect(back.utcOffsetLabel).toBe(expectedOffset);
+      expect(back.timeLabel).toBe(
+        `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+      );
+    }
+
+    expect(formatIsoDate(2028, 2, 29)).toBe('2028-02-29');
   });
 });

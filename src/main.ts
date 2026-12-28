@@ -1,10 +1,14 @@
 import './styles/tokens.css';
 import './styles/layout.css';
 import {
+  clamp,
   computeDaySummary,
   daysInYear,
   equationOfTimeMinutes,
   getCurrentYear,
+  isValidTimeZone,
+  localClockToSolarHour,
+  monthDayToDayOfYear,
   normalizeDayOfYear,
   normalizeHour,
 } from './solar/astronomy';
@@ -34,7 +38,7 @@ function meanToSolarHour(meanSolarHour: number, dayOfYear: number, year: number)
   return normalizeHour(meanSolarHour + equationOfTimeMinutes(dayOfYear, year) / 60);
 }
 
-// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), current-year Summer Solstice, 10:30 AST
+// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), current-year Summer Solstice, 10:30:00 AST
 const state: AppState = {
   year: currentYear,
   latitude: defaultCity?.lat ?? 39.9,
@@ -122,6 +126,16 @@ const ui = new HeliodonUI(appRoot, {
     setDateKeepingClock(day);
     sync();
   },
+  onDateSelect(year, month, day) {
+    tween.dayOfYear = null;
+    tween.solarHour = null;
+    if (state.playMode === 'year') state.playMode = 'idle';
+    const clampedYear = clamp(Math.round(year), 1900, 2100);
+    state.year = clampedYear;
+    const doy = monthDayToDayOfYear(month, day, clampedYear);
+    setDateKeepingClock(doy);
+    sync();
+  },
   onSolarTermSelect(day) {
     tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
@@ -137,6 +151,20 @@ const ui = new HeliodonUI(appRoot, {
     tween.solarHour = null;
     if (state.playMode === 'day') state.playMode = 'idle';
     setSolarTimeAndAnchor(hour);
+    sync();
+  },
+  onLocalHourInput(localHour) {
+    if (state.longitude === null || !isValidTimeZone(state.timeZone)) return;
+    tween.solarHour = null;
+    if (state.playMode === 'day') state.playMode = 'idle';
+    const ast = localClockToSolarHour(
+      localHour,
+      state.longitude,
+      state.dayOfYear,
+      state.year,
+      state.timeZone
+    );
+    setSolarTimeAndAnchor(ast);
     sync();
   },
   onJumpNoon() {

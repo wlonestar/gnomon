@@ -82,6 +82,8 @@ export interface SolarTermInstant {
 export interface LocalClockInfo {
   /** Local standard/DST clock time in hours [0, 24) */
   localHour: number;
+  hh: number;
+  mm: number;
   /** Formatted HH:MM */
   timeLabel: string;
   /** Relative day shift from the selected Apparent Solar Time calendar date (-1, 0, or +1) */
@@ -246,12 +248,27 @@ export function monthDayToDayOfYear(month: number, day: number, year = getCurren
   return total + d;
 }
 
-export function formatSolarTime(hours: number): string {
+export interface HmParts {
+  hh: number;
+  mm: number;
+}
+
+export function hoursToHM(hours: number): HmParts {
   const norm = normalizeHour(hours);
-  const totalMinutes = Math.round(norm * 60) % (24 * 60);
-  const hh = Math.floor(totalMinutes / 60);
-  const mm = totalMinutes % 60;
+  const totalMinutes = Math.round(norm * 60) % 1440;
+  return {
+    hh: Math.floor(totalMinutes / 60),
+    mm: totalMinutes % 60,
+  };
+}
+
+export function formatSolarTime(hours: number): string {
+  const { hh, mm } = hoursToHM(hours);
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export function formatIsoDate(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 export function formatDurationHours(hours: number): string {
@@ -454,7 +471,7 @@ export function equationOfTimeMinutes(dayOfYear: number, year = getCurrentYear()
 
 /**
  * Converts Apparent Solar Time (真太阳时) at `(longitudeDeg, dayOfYear, year)` into
- * local civil clock time in `timeZone` (automatically handling longitude offset, EoT, and DST).
+ * local civil clock time in `timeZone` (handling longitude, EoT, and DST).
  */
 export function solarHourToLocalClock(
   solarHour: number,
@@ -473,18 +490,44 @@ export function solarHourToLocalClock(
   const rawLocalHour = utcHours + offsetMinutes / 60;
   const totalMinutes = Math.round(rawLocalHour * 60);
   const dayShift = Math.floor(totalMinutes / 1440);
-  const minuteOfDay = ((totalMinutes % 1440) + 1440) % 1440;
-  const hh = Math.floor(minuteOfDay / 60);
-  const mm = minuteOfDay % 60;
+  const minOfDay = ((totalMinutes % 1440) + 1440) % 1440;
+  const hh = Math.floor(minOfDay / 60);
+  const mm = minOfDay % 60;
 
   return {
-    localHour: minuteOfDay / 60,
+    localHour: minOfDay / 60,
+    hh,
+    mm,
     timeLabel: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
     dayShift,
     offsetMinutes,
     utcOffsetLabel: formatUtcOffsetLabel(offsetMinutes),
     equationOfTimeMin: eotMin,
   };
+}
+
+/**
+ * Inverse of `solarHourToLocalClock`: converts a desired local civil clock hour (0..24)
+ * on `(year, dayOfYear)` in `timeZone` into Apparent Solar Time (真太阳时) hours [0, 24).
+ */
+export function localClockToSolarHour(
+  localHour: number,
+  longitudeDeg: number,
+  dayOfYear: number,
+  year: number,
+  timeZone: string
+): number {
+  const normLocal = normalizeHour(localHour);
+  const dayIndex = Math.floor(normalizeDayOfYear(dayOfYear, year)) - 1;
+  const wallAsUtcMs = Date.UTC(year, 0, 1) + (dayIndex * 24 + normLocal) * 3600000;
+  // Two-pass timezone resolution handles DST transition hours cleanly
+  const off1 = getTimezoneOffsetMinutes(timeZone, new Date(wallAsUtcMs));
+  const off2 = getTimezoneOffsetMinutes(timeZone, new Date(wallAsUtcMs - off1 * 60000));
+  const tzOffsetHours = off2 / 60;
+
+  const eotMin = equationOfTimeMinutes(dayOfYear, year);
+  const astRaw = normLocal - tzOffsetHours + longitudeDeg / 15 + eotMin / 60;
+  return normalizeHour(astRaw);
 }
 
 /**
