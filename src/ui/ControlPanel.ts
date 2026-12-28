@@ -78,9 +78,9 @@ function triggerHapticDetent(): void {
   }
 }
 
-/** Exact CSS left position aligning with native range thumb center (thumb width = 16px). */
+/** Exact CSS left position aligning with native range thumb center (capsule thumb width = 22px). */
 function thumbAlignedLeft(fraction: number): string {
-  return `calc(8px + (100% - 16px) * ${fraction.toFixed(5)})`;
+  return `calc(11px + (100% - 22px) * ${fraction.toFixed(5)})`;
 }
 
 /**
@@ -356,10 +356,10 @@ export class HeliodonUI {
                 <span class="layer-dot" style="--dot-color: var(--accent-sun)"></span>测角扇面
               </button>
               <button type="button" class="layer-toggle is-on" data-layer="band">
-                <span class="layer-dot" style="--dot-color: #c99048"></span>扫掠带
+                <span class="layer-dot" style="--dot-color: #e89c46"></span>扫掠带
               </button>
               <button type="button" class="layer-toggle is-on" data-layer="analemma">
-                <span class="layer-dot" style="--dot-color: #5c4f3d"></span>日行迹
+                <span class="layer-dot" style="--dot-color: #5b687c"></span>日行迹
               </button>
             </div>
           </div>
@@ -1001,6 +1001,18 @@ export class HeliodonUI {
       }
     });
 
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e.key === 'Escape' || e.code === 'Escape') && this.isCityListOpen) {
+          e.preventDefault();
+          this.closeCityList();
+          this.cityInput.blur();
+        }
+      },
+      true
+    );
+
     // 2. Mobile dedicated top-pinned search sheet (zero scroll fighting, list always visible on first tap)
     this.mobileTriggerBtn.addEventListener('click', () => {
       this.openMobileSheet();
@@ -1258,7 +1270,20 @@ export class HeliodonUI {
           ]
         : []),
     ];
-    this.plateSubtitleEl.textContent = subtitleParts.join(' · ');
+    this.plateSubtitleEl.replaceChildren();
+    subtitleParts.forEach((part, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'subtitle-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = ' · ';
+        this.plateSubtitleEl.appendChild(sep);
+      }
+      const chunk = document.createElement('span');
+      chunk.className = 'subtitle-chunk';
+      chunk.textContent = part;
+      this.plateSubtitleEl.appendChild(chunk);
+    });
 
     // Primary Hero Metrics
     this.altValueEl.textContent = `${pos.altitudeDeg.toFixed(1)}°`;

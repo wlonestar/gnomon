@@ -35,30 +35,33 @@ export interface HeliodonState {
 const DOME_RADIUS = 10;
 const GNOMON_HEIGHT = 2.0;
 
-// Architectural drafting palette (hex counterparts of OKLCH tokens)
+// Pearlescent daylight Liquid Glass palette
 const COLORS = {
-  paperDay: 0xf5f0e4,
-  paperTwilight: 0xe8dfd0,
-  paperNight: 0xdad4c8,
-  inkDome: 0x3b3328,
-  inkSubtle: 0x6f6556,
-  summer: 0xc44b24,
-  equinox: 0x2c6e5c,
-  winter: 0x2d5b88,
-  currentDay: 0xd96018,
-  currentNight: 0x7b7163,
-  sunCore: 0xffd27a,
-  sunRim: 0xd85517,
-  bandFill: 0xdba96b,
-  altWedge: 0xd96d24,
-  azWedge: 0x34628d,
-  analemma: 0x5c4f3d,
-  shadowTrace: 0x2f435a,
-  brass: 0xb28738,
-  bronze: 0x45392a,
-  plaster: 0xf4eee2,
-  plasterTrim: 0xd8cebc,
-  courtyardPlinth: 0xe5ddc9,
+  skyZenithDay: 0xcbe0f8,
+  skyHorizonDay: 0xf4f8fe,
+  skyZenithTwilight: 0xd9dce8,
+  skyHorizonTwilight: 0xf9e9db,
+  skyZenithNight: 0xb7c9e2,
+  skyHorizonNight: 0xdce6f4,
+  inkDome: 0x334763,
+  inkSubtle: 0x5c6f89,
+  summer: 0xe04e26,
+  equinox: 0x1f8f72,
+  winter: 0x2374e1,
+  currentDay: 0xf06818,
+  currentNight: 0x6c7c92,
+  sunCore: 0xffd77e,
+  sunRim: 0xef5d1a,
+  bandFill: 0xf0aa5a,
+  altWedge: 0xf07424,
+  azWedge: 0x2c7be5,
+  analemma: 0x5b687c,
+  shadowTrace: 0x29466a,
+  brass: 0xc59a45,
+  bronze: 0x4b586b,
+  plaster: 0xf9fbff,
+  plasterTrim: 0xe2eaf5,
+  courtyardPlinth: 0xe9f0f9,
 } as const;
 
 interface CameraTarget {
@@ -136,9 +139,21 @@ export class HeliodonScene {
   private rayArrowGroup = new THREE.Group();
 
   // Persistent 3D sprites for live angle readouts
-  private altBadge = createDraftingSprite({ text: 'α 0.0°', accentColor: '#c44b24', scale: 0.009 });
-  private azBadge = createDraftingSprite({ text: 'A 180.0°', accentColor: '#2d5b88', scale: 0.0085 });
-  private shadowBadge = createDraftingSprite({ text: '1.00×', accentColor: '#2f435a', scale: 0.0082 });
+  private altBadge = createDraftingSprite({ text: 'α 0.0°', accentColor: '#e04e26', scale: 0.009 });
+  private azBadge = createDraftingSprite({ text: 'A 180.0°', accentColor: '#2374e1', scale: 0.0085 });
+  private shadowBadge = createDraftingSprite({ text: '1.00×', accentColor: '#29466a', scale: 0.0082 });
+
+  // Atmospheric sky gradient dome uniforms (refracts gently through Liquid Glass panels)
+  private skyUniforms = {
+    uZenithColor: { value: new THREE.Color(COLORS.skyZenithDay) },
+    uHorizonColor: { value: new THREE.Color(COLORS.skyHorizonDay) },
+    uSunGlowColor: { value: new THREE.Color(0xfff1d6) },
+    uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.5) },
+    uSunStrength: { value: 0.28 },
+  };
+  private skyZenithTarget = new THREE.Color(COLORS.skyZenithDay);
+  private skyHorizonTarget = new THREE.Color(COLORS.skyHorizonDay);
+  private skyGlowStrengthTarget = 0.28;
 
   // Caching to avoid redundant geometry rebuilds during high-FPS scrub (null = never built yet)
   private lastLatForSeason: number | null = null;
@@ -157,8 +172,6 @@ export class HeliodonScene {
     active: false,
   };
 
-  private bgColorCurrent = new THREE.Color(COLORS.paperDay);
-  private bgColorTarget = new THREE.Color(COLORS.paperDay);
   private resizeObserver: ResizeObserver;
   private lastCanvasWidth = 0;
   private lastCanvasHeight = 0;
@@ -169,13 +182,14 @@ export class HeliodonScene {
     this.container = container;
 
     this.scene = new THREE.Scene();
-    this.scene.background = this.bgColorCurrent;
+    this.scene.background = new THREE.Color(COLORS.skyHorizonDay);
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
 
-    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 140);
+    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 180);
     this.camera.position.copy(CAMERA_PRESETS.perspective.pos);
+    this.applyCameraFraming(width, height);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -190,7 +204,7 @@ export class HeliodonScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -204,15 +218,15 @@ export class HeliodonScene {
       this.cameraLerp.active = false;
     });
 
-    // Lighting (calibrated for warm sunlit plaster vs cool slate architectural shadows)
-    this.hemiLight = new THREE.HemisphereLight(0xfffaf0, 0xcad3de, 0.68);
+    // Lighting (calibrated for luminous alabaster pavilion vs cool azure architectural shadows)
+    this.hemiLight = new THREE.HemisphereLight(0xf6faff, 0xc3d3e8, 0.76);
     this.scene.add(this.hemiLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xe6eef6, 0.22);
+    this.fillLight = new THREE.DirectionalLight(0xdcebff, 0.28);
     this.fillLight.position.set(-14, 12, -10);
     this.scene.add(this.fillLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.55);
+    this.sunLight = new THREE.DirectionalLight(0xfff5e2, 2.45);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
@@ -228,7 +242,8 @@ export class HeliodonScene {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Build static instrument elements
+    // Build atmospheric sky dome & static instrument elements
+    this.buildSkyAtmosphere();
     this.buildBaseInstrument();
     this.buildCelestialDomeWireframe();
 
@@ -259,8 +274,49 @@ export class HeliodonScene {
     this.animate();
   }
 
+  /**
+   * Smooth atmospheric sky dome with solar scatter so floating Liquid Glass panels
+   * refract a live luminous gradient that responds gently to sun altitude.
+   */
+  private buildSkyAtmosphere(): void {
+    const skyGeo = new THREE.SphereGeometry(95, 48, 32);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: this.skyUniforms,
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenithColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunGlowColor;
+        uniform vec3 uSunDir;
+        uniform float uSunStrength;
+        varying vec3 vWorldDir;
+        void main() {
+          float h = clamp(vWorldDir.y, -0.15, 1.0);
+          float t = pow(clamp((h + 0.08) / 1.08, 0.0, 1.0), 0.62);
+          vec3 col = mix(uHorizonColor, uZenithColor, t);
+          float sunDot = max(dot(normalize(vWorldDir), normalize(uSunDir)), 0.0);
+          float halo = pow(sunDot, 5.0) * uSunStrength;
+          col = mix(col, uSunGlowColor, clamp(halo, 0.0, 0.55));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    skyMesh.renderOrder = -10;
+    this.scene.add(skyMesh);
+  }
+
   private buildBaseInstrument(): void {
-    // Matte circular compass & shadow-ratio plate
+    // Matte ceramic circular compass & shadow-ratio plate
     const dialTexture = createCompassDialTexture({
       domeRadius: DOME_RADIUS,
       gnomonHeight: GNOMON_HEIGHT,
@@ -269,8 +325,8 @@ export class HeliodonScene {
     const dialGeo = new THREE.CircleGeometry(DOME_RADIUS + 0.42, 128);
     const dialMat = new THREE.MeshStandardMaterial({
       map: dialTexture,
-      roughness: 0.94,
-      metalness: 0.0,
+      roughness: 0.88,
+      metalness: 0.02,
     });
     const dialMesh = new THREE.Mesh(dialGeo, dialMat);
     dialMesh.rotation.x = -Math.PI / 2;
@@ -278,36 +334,36 @@ export class HeliodonScene {
     dialMesh.receiveShadow = true;
     this.scene.add(dialMesh);
 
-    // Physical instrument base plinth (machined timber / warm bronze rim)
+    // Machined satin silver-titanium instrument plinth
     const plinthGeo = new THREE.CylinderGeometry(DOME_RADIUS + 0.44, DOME_RADIUS + 0.56, 0.28, 128);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: 0xe2dac9,
-      roughness: 0.85,
-      metalness: 0.04,
+      color: 0xdde5f0,
+      roughness: 0.62,
+      metalness: 0.14,
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
     plinth.position.y = -0.145;
     plinth.receiveShadow = true;
     this.scene.add(plinth);
 
-    // Hairline dark-bronze bevel collar around plate perimeter
+    // Anodized slate-silver bevel collar around plate perimeter
     const rimGeo = new THREE.TorusGeometry(DOME_RADIUS + 0.43, 0.032, 12, 128);
     const rimMat = new THREE.MeshStandardMaterial({
-      color: 0x5c4f3e,
-      roughness: 0.55,
-      metalness: 0.25,
+      color: 0x7b899e,
+      roughness: 0.36,
+      metalness: 0.45,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.005;
     this.scene.add(rim);
 
-    // Subtle extended drafting-table surface below instrument
-    const tableGeo = new THREE.CircleGeometry(46, 64);
+    // Soft translucent horizon haze apron blending the instrument into the atmospheric sky
+    const tableGeo = new THREE.CircleGeometry(54, 64);
     const tableMat = new THREE.MeshBasicMaterial({
-      color: 0xefe9db,
+      color: 0xe6effa,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.42,
     });
     const table = new THREE.Mesh(tableGeo, tableMat);
     table.rotation.x = -Math.PI / 2;
@@ -381,7 +437,7 @@ export class HeliodonScene {
 
     const zenithTag = createDraftingSprite({
       text: '90°',
-      accentColor: '#6f6556',
+      accentColor: '#5c6f89',
       scale: 0.0074,
     });
     zenithTag.sprite.position.set(0, DOME_RADIUS + 0.55, 0);
@@ -464,9 +520,9 @@ export class HeliodonScene {
       metalness: 0.02,
     });
     const accentWallMat = new THREE.MeshStandardMaterial({
-      color: 0xe6dccb,
-      roughness: 0.9,
-      metalness: 0.02,
+      color: 0xebf1f9,
+      roughness: 0.86,
+      metalness: 0.03,
     });
 
     const addBox = (
@@ -774,9 +830,9 @@ export class HeliodonScene {
       }
     };
 
-    addReferenceCurve(summerPath, COLORS.summer, 0.72, { text: '夏至', hex: '#c44b24' });
-    addReferenceCurve(equinoxPath, COLORS.equinox, 0.55, { text: '春/秋分', hex: '#2c6e5c' });
-    addReferenceCurve(winterPath, COLORS.winter, 0.72, { text: '冬至', hex: '#2d5b88' });
+    addReferenceCurve(summerPath, COLORS.summer, 0.72, { text: '夏至', hex: '#e04e26' });
+    addReferenceCurve(equinoxPath, COLORS.equinox, 0.58, { text: '春/秋分', hex: '#1f8f72' });
+    addReferenceCurve(winterPath, COLORS.winter, 0.72, { text: '冬至', hex: '#2374e1' });
   }
 
   /**
@@ -972,14 +1028,29 @@ export class HeliodonScene {
       (this.sunCoreMesh.material as THREE.MeshBasicMaterial).color.copy(coreColor);
     }
 
-    // Background archival paper tone shifts gently with daytime vs twilight vs night
+    // Atmospheric sky dome tone shifts gently across daylight, golden hour, and twilight
+    this.skyUniforms.uSunDir.value.set(
+      pos.sceneDir.x,
+      Math.max(-0.08, pos.sceneDir.y),
+      pos.sceneDir.z
+    );
     if (pos.altitudeDeg >= 8) {
-      this.bgColorTarget.setHex(COLORS.paperDay);
+      this.skyZenithTarget.setHex(COLORS.skyZenithDay);
+      this.skyHorizonTarget.setHex(COLORS.skyHorizonDay);
+      this.skyGlowStrengthTarget = 0.28;
     } else if (pos.altitudeDeg > 0) {
       const t = pos.altitudeDeg / 8;
-      this.bgColorTarget.setHex(COLORS.paperTwilight).lerp(new THREE.Color(COLORS.paperDay), t);
+      this.skyZenithTarget
+        .setHex(COLORS.skyZenithTwilight)
+        .lerp(new THREE.Color(COLORS.skyZenithDay), t);
+      this.skyHorizonTarget
+        .setHex(COLORS.skyHorizonTwilight)
+        .lerp(new THREE.Color(COLORS.skyHorizonDay), t);
+      this.skyGlowStrengthTarget = 0.42 - 0.14 * t;
     } else {
-      this.bgColorTarget.setHex(COLORS.paperNight);
+      this.skyZenithTarget.setHex(COLORS.skyZenithNight);
+      this.skyHorizonTarget.setHex(COLORS.skyHorizonNight);
+      this.skyGlowStrengthTarget = 0.04;
     }
 
     // Directional shadow-casting sunlight
@@ -1267,6 +1338,24 @@ export class HeliodonScene {
     this.cameraLerp.active = true;
   }
 
+  /**
+   * Offsets the projection frustum on desktop so the 3D heliodon centers optically in the
+   * unobstructed left canvas while the atmospheric sky extends behind the floating glass rail.
+   * On narrow mobile viewports, slightly widens vertical FOV so top dome badges stay clear of the header.
+   */
+  private applyCameraFraming(width: number, height: number): void {
+    this.camera.fov = width <= 960 ? 45 : 40;
+    this.camera.aspect = width / height;
+    const occupiedRight = width > 1180 ? 386 : width > 960 ? 362 : 0;
+    if (occupiedRight > 0) {
+      const offsetX = Math.round(occupiedRight * 0.5);
+      this.camera.setViewOffset(width, height, offsetX, 0, width, height);
+    } else {
+      this.camera.setViewOffset(width, height, 0, -6, width, height);
+    }
+    this.camera.updateProjectionMatrix();
+  }
+
   private handleResize(): void {
     if (this.destroyed) return;
     const width = Math.max(Math.round(this.container.clientWidth), 1);
@@ -1274,8 +1363,7 @@ export class HeliodonScene {
     if (width === this.lastCanvasWidth && height === this.lastCanvasHeight) return;
     this.lastCanvasWidth = width;
     this.lastCanvasHeight = height;
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.applyCameraFraming(width, height);
     this.renderer.setSize(width, height);
     // Synchronously repaint after canvas buffer reallocation so the compositor never sees a cleared frame
     this.renderer.render(this.scene, this.camera);
@@ -1303,8 +1391,11 @@ export class HeliodonScene {
     this.sunHaloMesh.quaternion.copy(this.camera.quaternion);
     this.sunNightRing.quaternion.copy(this.camera.quaternion);
 
-    // Smooth background tone modulation
-    this.bgColorCurrent.lerp(this.bgColorTarget, 0.08);
+    // Smooth atmospheric sky gradient modulation
+    this.skyUniforms.uZenithColor.value.lerp(this.skyZenithTarget, 0.08);
+    this.skyUniforms.uHorizonColor.value.lerp(this.skyHorizonTarget, 0.08);
+    this.skyUniforms.uSunStrength.value +=
+      (this.skyGlowStrengthTarget - this.skyUniforms.uSunStrength.value) * 0.08;
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);

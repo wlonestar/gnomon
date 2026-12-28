@@ -80,7 +80,7 @@ export class AltitudeChart {
       opacity: 0.65,
     });
     this.currentAreaEl = svgEl('path', {
-      fill: 'oklch(0.62 0.145 45 / 0.16)',
+      fill: 'oklch(0.64 0.18 42 / 0.18)',
       stroke: 'none',
     });
     this.currentLineEl = svgEl('path', {
@@ -112,14 +112,14 @@ export class AltitudeChart {
     });
 
     this.sunHaloEl = svgEl('circle', {
-      r: 7,
-      fill: 'oklch(0.6 0.16 42 / 0.24)',
+      r: 7.5,
+      fill: 'oklch(0.62 0.19 42 / 0.26)',
     });
     this.sunDotEl = svgEl('circle', {
-      r: 3.8,
+      r: 4,
       fill: 'var(--accent-sun)',
-      stroke: 'var(--bg-elevated)',
-      'stroke-width': 1.5,
+      stroke: 'oklch(1 0 0 / 0.96)',
+      'stroke-width': 1.6,
     });
 
     this.noonLabelEl = svgEl('text', {

@@ -6,7 +6,8 @@ export interface CompassDialConfig {
 }
 
 /**
- * Generates a high-DPI architectural compass & shadow-ratio drafting plate texture.
+ * Generates a high-DPI optical-ceramic compass & shadow-ratio plate texture
+ * calibrated for Apple Liquid Glass atmospheric daylight rendering.
  * UV convention for CircleGeometry rotated -PI/2 around X:
  *   top (-Y canvas) = North (-Z world), right (+X canvas) = East (+X world),
  *   bottom (+Y canvas) = South (+Z world), left (-X canvas) = West (-X world).
@@ -25,21 +26,21 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
   const pxPerUnit = (size * 0.48) / config.domeRadius;
   const outerR = config.domeRadius * pxPerUnit;
 
-  // Warm archival vellum background
-  const bgGrad = ctx.createRadialGradient(half, half, outerR * 0.05, half, half, outerR * 1.05);
-  bgGrad.addColorStop(0, '#fbf8f1');
-  bgGrad.addColorStop(0.76, '#f6f1e5');
-  bgGrad.addColorStop(1, '#ece5d4');
+  // Pearlescent optical-alabaster ceramic dial surface
+  const bgGrad = ctx.createRadialGradient(half, half, outerR * 0.04, half, half, outerR * 1.05);
+  bgGrad.addColorStop(0, '#ffffff');
+  bgGrad.addColorStop(0.72, '#f4f8fd');
+  bgGrad.addColorStop(1, '#e6eef8');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle architectural drafting square grid inside plate
+  // Fine architectural coordinate grid inside plate
   ctx.save();
   ctx.beginPath();
   ctx.arc(half, half, outerR * 0.96, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.strokeStyle = 'rgba(48, 39, 28, 0.048)';
+  ctx.strokeStyle = 'rgba(28, 44, 68, 0.045)';
   ctx.lineWidth = 1.25;
   const gridStep = pxPerUnit * 1.0;
   for (let offset = -config.domeRadius; offset <= config.domeRadius; offset += 1) {
@@ -68,7 +69,7 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     ctx.save();
     ctx.beginPath();
     ctx.arc(half, half, r, 0, Math.PI * 2);
-    ctx.strokeStyle = ratio === 1.0 ? 'rgba(48, 39, 28, 0.24)' : 'rgba(48, 39, 28, 0.13)';
+    ctx.strokeStyle = ratio === 1.0 ? 'rgba(28, 44, 68, 0.22)' : 'rgba(28, 44, 68, 0.11)';
     ctx.lineWidth = ratio === 1.0 ? 2 : 1.3;
     if (ratio !== 1.0) {
       ctx.setLineDash([7, 7]);
@@ -79,8 +80,8 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     const labelAngle = (135 * Math.PI) / 180;
     const lx = half + (r + 8) * Math.sin(labelAngle);
     const ly = half - (r + 8) * Math.cos(labelAngle);
-    ctx.fillStyle = 'rgba(72, 60, 45, 0.68)';
-    ctx.font = '500 22px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = 'rgba(54, 70, 96, 0.62)';
+    ctx.font = '500 22px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(`L/H=${ratio.toFixed(1)}`, lx + 4, ly);
   }
 
@@ -94,22 +95,22 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     ctx.beginPath();
     ctx.moveTo(half + inner * Math.sin(rad), half - inner * Math.cos(rad));
     ctx.lineTo(half + outer * Math.sin(rad), half - outer * Math.cos(rad));
-    ctx.strokeStyle = isCardinal ? 'rgba(42, 34, 24, 0.28)' : 'rgba(48, 39, 28, 0.095)';
-    ctx.lineWidth = isCardinal ? 2.2 : 1.25;
+    ctx.strokeStyle = isCardinal ? 'rgba(28, 44, 68, 0.24)' : 'rgba(28, 44, 68, 0.085)';
+    ctx.lineWidth = isCardinal ? 2.1 : 1.25;
     ctx.stroke();
   }
 
   // Outer graduated compass bezel rings
   ctx.beginPath();
   ctx.arc(half, half, outerR, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(38, 31, 23, 0.44)';
-  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(28, 44, 68, 0.34)';
+  ctx.lineWidth = 3.0;
   ctx.stroke();
 
   ctx.beginPath();
   ctx.arc(half, half, outerR * 0.935, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(38, 31, 23, 0.18)';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(28, 44, 68, 0.14)';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
   // Azimuth degree ticks around bezel
@@ -127,11 +128,11 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     ctx.moveTo(half + rInner * Math.sin(rad), half - rInner * Math.cos(rad));
     ctx.lineTo(half + rOuter * Math.sin(rad), half - rOuter * Math.cos(rad));
     ctx.strokeStyle = isMajor
-      ? 'rgba(34, 27, 19, 0.65)'
+      ? 'rgba(24, 38, 60, 0.58)'
       : isMedium
-        ? 'rgba(34, 27, 19, 0.42)'
-        : 'rgba(34, 27, 19, 0.22)';
-    ctx.lineWidth = isMajor ? 2.8 : isMedium ? 2.0 : 1.3;
+        ? 'rgba(24, 38, 60, 0.36)'
+        : 'rgba(24, 38, 60, 0.18)';
+    ctx.lineWidth = isMajor ? 2.6 : isMedium ? 1.9 : 1.2;
     ctx.stroke();
 
     if (isMajor && deg % 90 !== 0) {
@@ -141,8 +142,8 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
       ctx.save();
       ctx.translate(tx, ty);
       ctx.rotate(rad);
-      ctx.fillStyle = 'rgba(58, 48, 36, 0.74)';
-      ctx.font = '500 26px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(42, 58, 82, 0.72)';
+      ctx.font = '500 26px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${deg}°`, 0, 0);
@@ -150,7 +151,7 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     }
   }
 
-  // Prominent Cardinal direction calligraphy + True North vermilion indicator
+  // Cardinal direction indicators + Apple solar vermilion True North
   const cardinals = [
     { deg: 0, zh: '北', en: 'N · 0°', accent: true },
     { deg: 90, zh: '东', en: 'E · 90°', accent: false },
@@ -165,26 +166,26 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     const ly = half - rLabel * Math.cos(rad);
 
     ctx.save();
-    ctx.fillStyle = '#f5f0e3';
+    ctx.fillStyle = '#f2f6fc';
     ctx.beginPath();
     ctx.arc(lx, ly, 50, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = item.accent ? '#b84220' : '#2a2219';
-    ctx.font = '700 44px "Noto Serif SC", "Songti SC", Georgia, serif';
+    ctx.fillStyle = item.accent ? '#df4b1e' : '#1b2638';
+    ctx.font = '600 42px -apple-system, "PingFang SC", "Noto Sans SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(item.zh, lx, ly - 10);
 
-    ctx.fillStyle = item.accent ? 'rgba(184, 66, 32, 0.85)' : 'rgba(58, 48, 36, 0.72)';
-    ctx.font = '600 20px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = item.accent ? 'rgba(223, 75, 30, 0.85)' : 'rgba(54, 70, 96, 0.72)';
+    ctx.font = '600 20px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(item.en, lx, ly + 26);
     ctx.restore();
   }
 
-  // Crisp North drafting pointer triangle at outer bezel
+  // Crisp North pointer triangle at outer bezel
   ctx.save();
-  ctx.fillStyle = '#b84220';
+  ctx.fillStyle = '#df4b1e';
   ctx.beginPath();
   ctx.moveTo(half, half - outerR - 4);
   ctx.lineTo(half - 16, half - outerR + 30);
@@ -194,7 +195,7 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
   ctx.restore();
 
   // Origin crosshair
-  ctx.strokeStyle = 'rgba(42, 34, 24, 0.45)';
+  ctx.strokeStyle = 'rgba(28, 44, 68, 0.38)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(half - 24, half);
@@ -220,8 +221,8 @@ export interface LabelSpriteOptions {
 }
 
 /**
- * Draws a crisp architectural tag onto a fixed-resolution canvas (no WebGL texture resize artifacts)
- * with centered pill geometry so dynamic text updates cleanly at 60fps.
+ * Draws a visionOS / iOS 26 spatial Liquid Glass pill onto a fixed-resolution canvas
+ * so dynamic text updates cleanly at 60fps with zero WebGL texture reallocation.
  */
 const TAG_CANVAS_W = 420;
 const TAG_CANVAS_H = 88;
@@ -234,33 +235,53 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
 
   const {
     text,
-    accentColor = '#c44b24',
-    textColor = '#231d16',
-    bgColor = 'rgba(251, 247, 239, 0.94)',
-    borderColor = 'rgba(48, 38, 25, 0.30)',
+    accentColor = '#df4b1e',
+    textColor = '#182232',
+    bgColor = 'rgba(255, 255, 255, 0.84)',
+    borderColor = 'rgba(255, 255, 255, 0.96)',
   } = options;
 
   ctx.clearRect(0, 0, TAG_CANVAS_W, TAG_CANVAS_H);
 
-  ctx.font = '600 30px "JetBrains Mono", "Noto Sans SC", monospace';
+  ctx.font = '600 29px "SF Mono", "JetBrains Mono", "PingFang SC", "Noto Sans SC", monospace';
   const textWidth = ctx.measureText(text).width;
-  const pillW = Math.min(TAG_CANVAS_W - 12, Math.max(128, Math.ceil(textWidth + 64)));
-  const pillH = 62;
+  const pillW = Math.min(TAG_CANVAS_W - 18, Math.max(132, Math.ceil(textWidth + 68)));
+  const pillH = 60;
+  const pillR = pillH / 2;
   const x0 = Math.round((TAG_CANVAS_W - pillW) / 2);
   const y0 = Math.round((TAG_CANVAS_H - pillH) / 2);
 
-  // Pill frame
+  // Soft spatial drop shadow under frosted glass capsule
+  ctx.save();
+  ctx.shadowColor = 'rgba(24, 42, 72, 0.16)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
   ctx.beginPath();
-  ctx.roundRect(x0, y0, pillW, pillH, 6);
+  ctx.roundRect(x0, y0, pillW, pillH, pillR);
   ctx.fillStyle = bgColor;
   ctx.fill();
+  ctx.restore();
+
+  // Subtle top-specular gradient inside the capsule
+  const sheen = ctx.createLinearGradient(0, y0, 0, y0 + pillH);
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.08)');
+  sheen.addColorStop(1, 'rgba(218, 232, 248, 0.22)');
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, pillW, pillH, pillR);
+  ctx.fillStyle = sheen;
+  ctx.fill();
+
+  // Luminous specular glass rim
+  ctx.beginPath();
+  ctx.roundRect(x0 + 1, y0 + 1, pillW - 2, pillH - 2, pillR - 1);
   ctx.strokeStyle = borderColor;
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
   // Semantic dot accent
   ctx.beginPath();
-  ctx.arc(x0 + 22, TAG_CANVAS_H / 2, 6, 0, Math.PI * 2);
+  ctx.arc(x0 + 26, TAG_CANVAS_H / 2, 6.5, 0, Math.PI * 2);
   ctx.fillStyle = accentColor;
   ctx.fill();
 
@@ -268,7 +289,7 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
   ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, x0 + 38, TAG_CANVAS_H / 2 + 1);
+  ctx.fillText(text, x0 + 42, TAG_CANVAS_H / 2 + 1);
 }
 
 export interface DraftingSpriteHandle {

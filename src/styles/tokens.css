@@ -1,43 +1,94 @@
 :root {
-  /* Warm archival drafting paper surface hierarchy (OKLCH, >= 4% lightness stepping) */
-  --bg-paper: oklch(0.968 0.011 85);
-  --bg-panel: oklch(0.924 0.015 83);
-  --bg-panel-inset: oklch(0.896 0.016 82);
-  --bg-elevated: oklch(0.986 0.007 86);
+  /* Atmospheric daylight & Apple Liquid Glass surface system (OKLCH) */
+  --bg-sky: oklch(0.955 0.015 245);
+  --bg-sky-deep: oklch(0.915 0.022 248);
 
-  /* Sepia-charcoal ink hierarchy */
-  --ink-primary: oklch(0.225 0.018 70);
-  --ink-secondary: oklch(0.425 0.018 72);
-  --ink-muted: oklch(0.545 0.016 74);
+  /* Layered refractive glass surfaces (translucent, never solid opaque borders) */
+  --glass-sheet-top: oklch(1 0.004 235 / 0.68);
+  --glass-sheet-mid: oklch(0.985 0.009 240 / 0.54);
+  --glass-sheet-bot: oklch(0.992 0.006 230 / 0.64);
+  --glass-pill: oklch(1 0.005 240 / 0.58);
+  --glass-pill-hover: oklch(1 0.004 240 / 0.76);
+  --glass-pill-active: oklch(1 0 0 / 0.92);
+  --glass-well: oklch(1 0.005 240 / 0.44);
+  --glass-well-focus: oklch(1 0 0 / 0.84);
+  --glass-track: oklch(0.32 0.03 245 / 0.13);
+  --glass-mobile-sheet: oklch(0.978 0.008 242 / 0.92);
 
-  /* Architectural drafting hairlines */
-  --rule-subtle: oklch(0.28 0.02 72 / 0.13);
-  --rule-strong: oklch(0.28 0.02 72 / 0.28);
+  /* Specular rim highlights & hairline dividers */
+  --glass-rim-top: oklch(1 0 0 / 0.9);
+  --glass-rim-side: oklch(1 0 0 / 0.54);
+  --glass-rim-bot: oklch(1 0 0 / 0.3);
+  --glass-rim-edge: oklch(1 0 0 / 0.42);
+  --glass-rim-dark: oklch(0.28 0.03 248 / 0.09);
+  --rule-subtle: oklch(0.28 0.03 248 / 0.09);
+  --rule-strong: oklch(0.28 0.03 248 / 0.16);
 
-  /* Semantic solar & drafting pigment accents */
-  --accent-sun: oklch(0.565 0.175 42);
-  --accent-sun-soft: oklch(0.565 0.175 42 / 0.12);
-  --accent-sun-ink: oklch(0.41 0.135 40);
+  /* Crisp cool-slate ink hierarchy (tinted toward sky hue, WCAG AA+ over glass) */
+  --ink-primary: oklch(0.2 0.02 252);
+  --ink-secondary: oklch(0.4 0.022 250);
+  --ink-muted: oklch(0.52 0.02 248);
 
-  --curve-summer: oklch(0.545 0.165 37);
-  --curve-equinox: oklch(0.465 0.088 164);
-  --curve-winter: oklch(0.465 0.105 245);
-  --curve-shadow: oklch(0.365 0.055 248);
+  /* Apple-calibrated solar & astronomical accents */
+  --accent-sun: oklch(0.62 0.19 42);
+  --accent-sun-soft: oklch(0.62 0.19 42 / 0.14);
+  --accent-sun-ink: oklch(0.45 0.15 40);
+  --accent-sky: oklch(0.56 0.18 252);
 
-  /* Elevation shadows (warm sepia ink shadow) */
-  --shadow-sm: 0 1px 3px oklch(0.22 0.02 70 / 0.1);
-  --shadow-md: 0 4px 14px oklch(0.22 0.02 70 / 0.11), 0 1px 2px oklch(0.22 0.02 70 / 0.08);
+  --curve-summer: oklch(0.59 0.19 36);
+  --curve-equinox: oklch(0.54 0.125 166);
+  --curve-winter: oklch(0.55 0.175 252);
+  --curve-shadow: oklch(0.42 0.065 252);
 
-  /* Named radius scale */
-  --radius-none: 0px;
-  --radius-xs: 2px;
-  --radius-sm: 4px;
+  /* Optical refraction & floating glass shadows */
+  --shadow-glass-sheet:
+    inset 0 1px 0 0 var(--glass-rim-top),
+    inset 1px 0 0 0 var(--glass-rim-side),
+    inset 0 -1px 0 0 var(--glass-rim-bot),
+    inset 0 0 0 1px var(--glass-rim-edge),
+    0 20px 48px oklch(0.24 0.045 250 / 0.14),
+    0 4px 14px oklch(0.24 0.045 250 / 0.06);
+
+  --shadow-glass-pill:
+    inset 0 1px 0 0 var(--glass-rim-top),
+    inset 0 -1px 0 0 var(--glass-rim-bot),
+    inset 0 0 0 1px var(--glass-rim-edge),
+    0 8px 24px oklch(0.24 0.045 250 / 0.11),
+    0 1px 3px oklch(0.24 0.045 250 / 0.06);
+
+  --shadow-glass-active:
+    inset 0 1px 0 0 oklch(1 0 0 / 1),
+    0 2px 8px oklch(0.24 0.045 250 / 0.12),
+    0 0.5px 1px oklch(0.24 0.045 250 / 0.08);
+
+  --shadow-glass-well:
+    inset 0 1px 0 0 oklch(1 0 0 / 0.72),
+    inset 0 0 0 1px var(--glass-rim-dark),
+    0 1px 2px oklch(0.24 0.04 250 / 0.04);
+
+  --shadow-glass-dropdown:
+    inset 0 1px 0 0 var(--glass-rim-top),
+    inset 0 0 0 1px var(--glass-rim-edge),
+    0 18px 40px oklch(0.22 0.045 250 / 0.18),
+    0 4px 12px oklch(0.22 0.045 250 / 0.08);
+
+  /* Concentric Liquid Glass radius scale */
+  --radius-sheet: 26px;
+  --radius-card: 16px;
+  --radius-control: 11px;
+  --radius-input: 9px;
   --radius-pill: 999px;
 
-  /* Typography stacks (no reflex fonts) */
-  --font-serif: 'Noto Serif SC', 'Spectral', 'Songti SC', 'STSong', 'Charter', Georgia, serif;
-  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+  /* Floating inspector layout metric */
+  --rail-width: 372px;
+  --rail-inset: 14px;
+
+  /* Apple-native display & tabular typography (zero reflex fonts) */
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC',
+    'Hiragino Sans GB', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC',
+    'Hiragino Sans GB', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
 
   /* Exponential ease-out curve */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
