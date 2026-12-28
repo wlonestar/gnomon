@@ -5,7 +5,6 @@ import {
   computeDaySummary,
   daysInYear,
   equationOfTimeMinutes,
-  getCurrentYear,
   isValidTimeZone,
   localClockToSolarHour,
   monthDayToDayOfYear,
@@ -13,7 +12,6 @@ import {
   normalizeHour,
 } from './solar/astronomy';
 import { findCityByName } from './solar/cities';
-import { getSolarTermDetents } from './solar/presets';
 import { HeliodonScene } from './scene/HeliodonScene';
 import { HeliodonUI, type AppState } from './ui/ControlPanel';
 
@@ -22,12 +20,15 @@ if (!appRoot) {
   throw new Error('Missing #app mount container');
 }
 
-const currentYear = getCurrentYear();
+const now = new Date();
+const initialYear = now.getFullYear();
 const defaultCity = findCityByName('北京');
 const defaultTimeZone = defaultCity?.timeZone ?? 'Asia/Shanghai';
-const initialSummerDay =
-  getSolarTermDetents(currentYear, defaultTimeZone).find((t) => t.id === 'summer')?.dayOfYear ??
-  172;
+const initialDayOfYear = monthDayToDayOfYear(
+  now.getMonth() + 1,
+  now.getDate(),
+  initialYear
+);
 const initialSolarHour = 10.5;
 
 function solarToMeanHour(solarHour: number, dayOfYear: number, year: number): number {
@@ -38,16 +39,16 @@ function meanToSolarHour(meanSolarHour: number, dayOfYear: number, year: number)
   return normalizeHour(meanSolarHour + equationOfTimeMinutes(dayOfYear, year) / 60);
 }
 
-// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), current-year Summer Solstice, 10:30:00 AST
+// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), today's date, 10:30 AST
 const state: AppState = {
-  year: currentYear,
+  year: initialYear,
   latitude: defaultCity?.lat ?? 39.9,
   longitude: defaultCity?.lon ?? 116.41,
   timeZone: defaultTimeZone,
   locationName: defaultCity?.nameZh ?? '北京',
-  dayOfYear: initialSummerDay,
+  dayOfYear: initialDayOfYear,
   solarHour: initialSolarHour,
-  meanSolarHour: solarToMeanHour(initialSolarHour, initialSummerDay, currentYear),
+  meanSolarHour: solarToMeanHour(initialSolarHour, initialDayOfYear, initialYear),
   cameraPreset: 'perspective',
   subjectMode: 'pavilion',
   showAnalemma: true,

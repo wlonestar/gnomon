@@ -1,10 +1,8 @@
 import {
-  clamp,
   computeDaySummary,
   dayOfYearToDate,
   daysInYear,
   formatDurationHours,
-  formatIsoDate,
   formatLatitudeZh,
   formatSolarTime,
   getCurrentYear,
@@ -31,6 +29,8 @@ import {
 } from '../solar/presets';
 import type { CameraPreset, SubjectMode } from '../scene/HeliodonScene';
 import { AltitudeChart } from './AltitudeChart';
+import { DateCalendarPopover } from './DateCalendarPopover';
+import { TimeWheelPopover } from './TimeWheelPopover';
 
 export type PlayMode = 'idle' | 'day' | 'year';
 
@@ -83,161 +83,6 @@ function thumbAlignedLeft(fraction: number): string {
   return `calc(11px + (100% - 22px) * ${fraction.toFixed(5)})`;
 }
 
-/**
- * Compact 24-hour HH:MM precision input working identically on Desktop and iOS/Android
- * (always 24-hour, numeric keypad on mobile, arrow-key stepping on desktop).
- */
-class HmInput {
-  public readonly el: HTMLElement;
-  private readonly inputs: readonly [HTMLInputElement, HTMLInputElement];
-  private hh = 0;
-  private mm = 0;
-  private onCommit: (hours: number) => void;
-
-  constructor(
-    ariaLabel: string,
-    extraClass: string,
-    onCommit: (hours: number) => void
-  ) {
-    this.onCommit = onCommit;
-    this.el = document.createElement('div');
-    this.el.className = extraClass ? `hm-input ${extraClass}` : 'hm-input';
-    this.el.setAttribute('role', 'group');
-    this.el.setAttribute('aria-label', ariaLabel);
-
-    const makeSeg = (segLabel: string, dataAttr: string) => {
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.inputMode = 'numeric';
-      input.maxLength = 2;
-      input.className = 'hm-seg';
-      input.setAttribute('aria-label', `${ariaLabel} ${segLabel}`);
-      input.setAttribute(`data-${dataAttr}`, '');
-      input.autocomplete = 'off';
-      input.spellcheck = false;
-      return input;
-    };
-
-    const hEl = makeSeg('时', 'hm-h');
-    const mEl = makeSeg('分', 'hm-m');
-    this.inputs = [hEl, mEl];
-
-    const sep = document.createElement('span');
-    sep.className = 'hm-sep';
-    sep.setAttribute('aria-hidden', 'true');
-    sep.textContent = ':';
-
-    this.el.append(hEl, sep, mEl);
-    this.bindEvents();
-    this.writeValues();
-  }
-
-  public setHours(hours: number): void {
-    if (this.el.contains(document.activeElement)) return;
-    const parts = hoursToHM(hours);
-    this.hh = parts.hh;
-    this.mm = parts.mm;
-    this.writeValues();
-  }
-
-  public setHM(hh: number, mm: number): void {
-    if (this.el.contains(document.activeElement)) return;
-    this.hh = hh;
-    this.mm = mm;
-    this.writeValues();
-  }
-
-  private writeValues(): void {
-    this.inputs[0].value = String(this.hh).padStart(2, '0');
-    this.inputs[1].value = String(this.mm).padStart(2, '0');
-  }
-
-  private readAndCommit(padAll: boolean): void {
-    const rawH = this.inputs[0].value.trim();
-    const rawM = this.inputs[1].value.trim();
-
-    this.hh = rawH === '' ? this.hh : clamp(parseInt(rawH, 10) || 0, 0, 23);
-    this.mm = rawM === '' ? this.mm : clamp(parseInt(rawM, 10) || 0, 0, 59);
-
-    if (padAll) {
-      this.writeValues();
-    }
-    this.onCommit(this.hh + this.mm / 60);
-  }
-
-  private stepTotalMinutes(deltaMin: number): void {
-    const cur = this.hh * 60 + this.mm;
-    const next = ((cur + deltaMin) % 1440 + 1440) % 1440;
-    this.hh = Math.floor(next / 60);
-    this.mm = next % 60;
-    this.writeValues();
-    this.onCommit(next / 60);
-  }
-
-  private bindEvents(): void {
-    const stepByIdx = [60, 1] as const;
-    const maxByIdx = [23, 59] as const;
-
-    this.inputs.forEach((input, idx) => {
-      input.addEventListener('focus', () => {
-        window.requestAnimationFrame(() => input.select());
-      });
-
-      input.addEventListener('input', () => {
-        const cleaned = input.value.replace(/\D/g, '').slice(0, 2);
-        if (cleaned !== input.value) {
-          input.value = cleaned;
-        }
-        if (cleaned.length === 2) {
-          const clamped = clamp(parseInt(cleaned, 10) || 0, 0, maxByIdx[idx]);
-          input.value = String(clamped).padStart(2, '0');
-          this.readAndCommit(false);
-          if (idx === 0) {
-            this.inputs[1].focus();
-            this.inputs[1].select();
-          }
-        }
-      });
-
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          this.stepTotalMinutes(stepByIdx[idx]);
-          input.select();
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          this.stepTotalMinutes(-stepByIdx[idx]);
-          input.select();
-        } else if (
-          idx === 0 &&
-          (e.key === ':' || (e.key === 'ArrowRight' && input.selectionStart === input.value.length))
-        ) {
-          e.preventDefault();
-          this.readAndCommit(true);
-          this.inputs[1].focus();
-          this.inputs[1].select();
-        } else if (
-          idx === 1 &&
-          ((e.key === 'ArrowLeft' && input.selectionStart === 0 && input.selectionEnd === 0) ||
-            (e.key === 'Backspace' && input.value.length === 0))
-        ) {
-          e.preventDefault();
-          this.inputs[0].focus();
-          this.inputs[0].select();
-        } else if (e.key === 'Enter') {
-          e.preventDefault();
-          this.readAndCommit(true);
-          input.blur();
-        }
-      });
-
-      input.addEventListener('blur', () => {
-        this.readAndCommit(true);
-      });
-    });
-  }
-}
-
 export class HeliodonUI {
   public readonly stageCanvasEl: HTMLElement;
   private altitudeChart: AltitudeChart;
@@ -260,19 +105,24 @@ export class HeliodonUI {
   private latSlider: HTMLInputElement;
   private latReadoutEl: HTMLElement;
   private daySlider: HTMLInputElement;
-  private dateInput: HTMLInputElement;
+  private dateBtn: HTMLButtonElement;
   private termTagEl: HTMLElement;
   private termDotEl: HTMLElement;
   private termNameEl: HTMLElement;
   private dayNotchesEl: HTMLElement;
   private dayRulerEl: HTMLElement;
   private hourSlider: HTMLInputElement;
-  private solarHmInput!: HmInput;
+  private solarTimeBtn: HTMLButtonElement;
   private localClockRowEl: HTMLElement;
-  private localHmInput!: HmInput;
+  private localTimeBtn: HTMLButtonElement;
   private localClockShiftEl: HTMLElement;
   private localClockOffsetEl: HTMLElement;
   private daylightBarFill: HTMLElement;
+  private dateCalendar: DateCalendarPopover;
+  private timeWheel: TimeWheelPopover;
+  private lastDateState = { year: 2026, month: 12, day: 28, timeZone: 'Asia/Shanghai' };
+  private lastSolarHM = { hh: 10, mm: 30 };
+  private lastLocalHM = { hh: 10, mm: 46, offset: 'UTC+8' };
 
   // Dynamic year + timezone solar term state
   private currentSolarTerms: SolarTermDetent[] = [];
@@ -490,22 +340,19 @@ export class HeliodonUI {
           <section class="rail-section">
             <div class="slider-block">
               <div class="slider-head">
-                <label class="slider-label" for="date-input">日期</label>
+                <label class="slider-label" for="day-slider">日期</label>
                 <span class="date-readout-wrap">
                   <span class="term-tag" data-term-tag hidden>
                     <span class="detent-dot" data-term-dot></span>
                     <span data-term-name>夏至</span>
                   </span>
-                  <input
-                    id="date-input"
-                    type="date"
-                    class="precision-date"
-                    data-date-input
-                    min="1900-01-01"
-                    max="2100-12-31"
+                  <button
+                    type="button"
+                    class="date-picker-trigger"
+                    data-date-btn
+                    aria-haspopup="dialog"
                     aria-label="选择年月日"
-                    value="2026-06-21"
-                  />
+                  >2026/12/28</button>
                 </span>
               </div>
               <div class="range-track-wrap">
@@ -528,7 +375,13 @@ export class HeliodonUI {
               <div class="slider-head">
                 <label class="slider-label" for="hour-slider">真太阳时</label>
                 <span class="slider-readout-wrap">
-                  <span data-solar-hm-slot></span>
+                  <button
+                    type="button"
+                    class="time-wheel-trigger is-primary"
+                    data-solar-time-btn
+                    aria-haspopup="dialog"
+                    aria-label="滚动选择真太阳时"
+                  >10:30</button>
                   <button type="button" class="inline-link-btn" data-jump-noon>正午</button>
                 </span>
               </div>
@@ -537,7 +390,13 @@ export class HeliodonUI {
                   当地时间<span class="local-clock-shift" data-local-clock-shift hidden></span>
                 </span>
                 <span class="local-clock-readout">
-                  <span data-local-hm-slot></span>
+                  <button
+                    type="button"
+                    class="time-wheel-trigger is-secondary"
+                    data-local-time-btn
+                    aria-haspopup="dialog"
+                    aria-label="滚动选择当地时间"
+                  >10:46</button>
                   <span class="local-clock-offset" data-local-clock-offset>UTC+8</span>
                 </span>
               </div>
@@ -650,39 +509,59 @@ export class HeliodonUI {
     this.latSlider = q<HTMLInputElement>('[data-lat-slider]');
     this.latReadoutEl = q('[data-lat-readout]');
     this.daySlider = q<HTMLInputElement>('[data-day-slider]');
-    this.dateInput = q<HTMLInputElement>('[data-date-input]');
+    this.dateBtn = q<HTMLButtonElement>('[data-date-btn]');
     this.termTagEl = q('[data-term-tag]');
     this.termDotEl = q('[data-term-dot]');
     this.termNameEl = q('[data-term-name]');
     this.dayNotchesEl = q('[data-day-notches]');
     this.dayRulerEl = q('[data-day-ruler]');
     this.hourSlider = q<HTMLInputElement>('[data-hour-slider]');
+    this.solarTimeBtn = q<HTMLButtonElement>('[data-solar-time-btn]');
     this.localClockRowEl = q('[data-local-clock-row]');
+    this.localTimeBtn = q<HTMLButtonElement>('[data-local-time-btn]');
     this.localClockShiftEl = q('[data-local-clock-shift]');
     this.localClockOffsetEl = q('[data-local-clock-offset]');
     this.daylightBarFill = q('[data-daylight-fill]');
+    this.dateCalendar = new DateCalendarPopover(root);
+    this.timeWheel = new TimeWheelPopover(root);
 
-    this.solarHmInput = new HmInput('真太阳时', 'is-primary', (hour) =>
-      handlers.onHourInput(hour)
-    );
-    q('[data-solar-hm-slot]').replaceWith(this.solarHmInput.el);
+    this.dateBtn.addEventListener('click', () => {
+      this.closeCityList();
+      this.timeWheel.close();
+      this.dateCalendar.open({
+        year: this.lastDateState.year,
+        month: this.lastDateState.month,
+        day: this.lastDateState.day,
+        timeZone: this.lastDateState.timeZone,
+        anchorEl: this.dateBtn,
+        onSelect: (y, m, d) => handlers.onDateSelect(y, m, d),
+      });
+    });
 
-    this.localHmInput = new HmInput('当地时间', 'is-secondary', (localHour) =>
-      handlers.onLocalHourInput(localHour)
-    );
-    q('[data-local-hm-slot]').replaceWith(this.localHmInput.el);
+    this.solarTimeBtn.addEventListener('click', () => {
+      this.closeCityList();
+      this.dateCalendar.close();
+      this.timeWheel.open({
+        title: '真太阳时',
+        hh: this.lastSolarHM.hh,
+        mm: this.lastSolarHM.mm,
+        anchorEl: this.solarTimeBtn,
+        onChange: (hour) => handlers.onHourInput(hour),
+      });
+    });
 
-    const handleDateValue = () => {
-      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.dateInput.value);
-      if (!match) return;
-      const y = Number(match[1]);
-      const m = Number(match[2]);
-      const d = Number(match[3]);
-      if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return;
-      handlers.onDateSelect(y, m, d);
-    };
-    this.dateInput.addEventListener('input', handleDateValue);
-    this.dateInput.addEventListener('change', handleDateValue);
+    this.localTimeBtn.addEventListener('click', () => {
+      this.closeCityList();
+      this.dateCalendar.close();
+      this.timeWheel.open({
+        title: '当地时间',
+        subtitle: this.lastLocalHM.offset,
+        hh: this.lastLocalHM.hh,
+        mm: this.lastLocalHM.mm,
+        anchorEl: this.localTimeBtn,
+        onChange: (localHour) => handlers.onLocalHourInput(localHour),
+      });
+    });
     this.playDayBtn = q<HTMLButtonElement>('[data-play-day]');
     this.playYearBtn = q<HTMLButtonElement>('[data-play-year]');
     this.daytimeCheckbox = q<HTMLInputElement>('[data-daytime-only]');
@@ -768,9 +647,15 @@ export class HeliodonUI {
       const labelBtn = document.createElement('button');
       labelBtn.type = 'button';
       labelBtn.className = 'detent-label';
-      if (frac <= 0.01) labelBtn.classList.add('align-start');
-      else if (frac >= 0.99) labelBtn.classList.add('align-end');
-      labelBtn.style.left = pos;
+      if (frac <= 0.01) {
+        labelBtn.classList.add('align-start');
+        labelBtn.style.left = '0';
+      } else if (frac >= 0.99) {
+        labelBtn.classList.add('align-end');
+        labelBtn.style.left = '100%';
+      } else {
+        labelBtn.style.left = pos;
+      }
       labelBtn.textContent = preset.shortLabel;
       labelBtn.addEventListener('click', () => {
         this.closeCityList();
@@ -1341,9 +1226,13 @@ export class HeliodonUI {
 
     this.daySlider.value = String(Math.round(state.dayOfYear));
     this.daySlider.classList.toggle('is-snapped', Boolean(matchedTerm));
-    if (document.activeElement !== this.dateInput) {
-      this.dateInput.value = formatIsoDate(dateInfo.year, dateInfo.month, dateInfo.day);
-    }
+    this.lastDateState = {
+      year: dateInfo.year,
+      month: dateInfo.month,
+      day: dateInfo.day,
+      timeZone: effectiveTz,
+    };
+    this.dateBtn.textContent = `${dateInfo.year}/${String(dateInfo.month).padStart(2, '0')}/${String(dateInfo.day).padStart(2, '0')}`;
     if (matchedTerm) {
       this.termTagEl.hidden = false;
       this.termDotEl.style.background = matchedTerm.colorToken;
@@ -1354,11 +1243,18 @@ export class HeliodonUI {
 
     this.hourSlider.value = String(Math.round(state.solarHour * 60));
     this.hourSlider.classList.toggle('is-snapped', isNoon);
-    this.solarHmInput.setHours(state.solarHour);
+    const solarHM = hoursToHM(state.solarHour);
+    this.lastSolarHM = solarHM;
+    this.solarTimeBtn.textContent = formatSolarTime(state.solarHour);
 
     if (localClock) {
       this.localClockRowEl.hidden = false;
-      this.localHmInput.setHM(localClock.hh, localClock.mm);
+      this.lastLocalHM = {
+        hh: localClock.hh,
+        mm: localClock.mm,
+        offset: localClock.utcOffsetLabel,
+      };
+      this.localTimeBtn.textContent = localClock.timeLabel;
       this.localClockOffsetEl.textContent = localClock.utcOffsetLabel;
       if (localClock.dayShift !== 0) {
         this.localClockShiftEl.hidden = false;

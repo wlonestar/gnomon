@@ -10,12 +10,14 @@ import {
 } from './presets';
 
 describe('canonical latitudes and world city search', () => {
-  it('provides the five canonical astronomical latitudes ordered South to North', () => {
+  it('provides the seven canonical astronomical latitudes ordered South to North', () => {
     expect(LATITUDE_PRESETS.map((p) => p.name)).toEqual([
       '南极点',
+      '南极圈',
       '南回归线',
       '赤道',
       '北回归线',
+      '北极圈',
       '北极点',
     ]);
     for (let i = 1; i < LATITUDE_PRESETS.length; i++) {
@@ -32,6 +34,24 @@ describe('canonical latitudes and world city search', () => {
     );
     expect(tropicHit.snapped?.name).toBe('北回归线');
     expect(tropicHit.value).toBe(23.44);
+
+    const arcticHit = snapToDetent(
+      65.2,
+      LATITUDE_PRESETS,
+      (p) => p.latitude,
+      LATITUDE_SNAP_RADIUS_DEG
+    );
+    expect(arcticHit.snapped?.name).toBe('北极圈');
+    expect(arcticHit.value).toBe(66.56);
+
+    const antarcticHit = snapToDetent(
+      -67.4,
+      LATITUDE_PRESETS,
+      (p) => p.latitude,
+      LATITUDE_SNAP_RADIUS_DEG
+    );
+    expect(antarcticHit.snapped?.name).toBe('南极圈');
+    expect(antarcticHit.value).toBe(-66.56);
 
     const eqHit = snapToDetent(-1.5, LATITUDE_PRESETS, (p) => p.latitude, LATITUDE_SNAP_RADIUS_DEG);
     expect(eqHit.snapped?.name).toBe('赤道');

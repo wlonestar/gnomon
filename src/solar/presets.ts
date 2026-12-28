@@ -37,13 +37,15 @@ export function getSolarTermDetents(
 export const SOLAR_TERMS: readonly SolarTermDetent[] = getSolarTermDetents(getCurrentYear());
 
 /**
- * Five canonical astronomical latitudes ordered South -> North to align with the -90..+90 slider.
+ * Seven canonical astronomical latitudes ordered South -> North to align with the -90..+90 slider.
  */
 export const LATITUDE_PRESETS: readonly LatitudeDetent[] = [
   { id: 'south-pole', name: '南极点', shortLabel: '南极', latitude: -90.0 },
+  { id: 'antarctic-circle', name: '南极圈', shortLabel: '南极圈', latitude: -66.56 },
   { id: 'tropic-s', name: '南回归线', shortLabel: '南回归线', latitude: -23.44 },
   { id: 'equator', name: '赤道', shortLabel: '赤道', latitude: 0.0 },
   { id: 'tropic-n', name: '北回归线', shortLabel: '北回归线', latitude: 23.44 },
+  { id: 'arctic-circle', name: '北极圈', shortLabel: '北极圈', latitude: 66.56 },
   { id: 'north-pole', name: '北极点', shortLabel: '北极', latitude: 90.0 },
 ] as const;
 
