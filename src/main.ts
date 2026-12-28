@@ -5,13 +5,20 @@ import {
   computeDaySummary,
   daysInYear,
   equationOfTimeMinutes,
+  getDateTimeInTimeZone,
+  getDefaultTimeZone,
   isValidTimeZone,
   localClockToSolarHour,
   monthDayToDayOfYear,
   normalizeDayOfYear,
   normalizeHour,
 } from './solar/astronomy';
-import { findCityByName } from './solar/cities';
+import type { WorldCity } from './solar/cities';
+import {
+  detectInitialCity,
+  findDefaultCityForTimeZone,
+  requestPreciseCurrentLocation,
+} from './solar/geolocation';
 import { HeliodonScene } from './scene/HeliodonScene';
 import { HeliodonUI, type AppState } from './ui/ControlPanel';
 
@@ -19,17 +26,6 @@ const appRoot = document.getElementById('app');
 if (!appRoot) {
   throw new Error('Missing #app mount container');
 }
-
-const now = new Date();
-const initialYear = now.getFullYear();
-const defaultCity = findCityByName('北京');
-const defaultTimeZone = defaultCity?.timeZone ?? 'Asia/Shanghai';
-const initialDayOfYear = monthDayToDayOfYear(
-  now.getMonth() + 1,
-  now.getDate(),
-  initialYear
-);
-const initialSolarHour = 10.5;
 
 function solarToMeanHour(solarHour: number, dayOfYear: number, year: number): number {
   return normalizeHour(solarHour - equationOfTimeMinutes(dayOfYear, year) / 60);
@@ -39,16 +35,28 @@ function meanToSolarHour(meanSolarHour: number, dayOfYear: number, year: number)
   return normalizeHour(meanSolarHour + equationOfTimeMinutes(dayOfYear, year) / 60);
 }
 
-// Initial state: Beijing (39.9 N, 116.41 E, Asia/Shanghai), today's date, 10:30 AST
+// Instant 0ms initial state: browser timezone's default city + current local date & time
+const browserTz = getDefaultTimeZone();
+const initialCity = findDefaultCityForTimeZone(browserTz);
+const initialTimeZone = initialCity.timeZone ?? browserTz;
+const initialNow = getDateTimeInTimeZone(initialTimeZone, new Date());
+const initialSolarHour = localClockToSolarHour(
+  initialNow.localHour,
+  initialCity.lon,
+  initialNow.dayOfYear,
+  initialNow.year,
+  initialTimeZone
+);
+
 const state: AppState = {
-  year: initialYear,
-  latitude: defaultCity?.lat ?? 39.9,
-  longitude: defaultCity?.lon ?? 116.41,
-  timeZone: defaultTimeZone,
-  locationName: defaultCity?.nameZh ?? '北京',
-  dayOfYear: initialDayOfYear,
+  year: initialNow.year,
+  latitude: initialCity.lat,
+  longitude: initialCity.lon,
+  timeZone: initialTimeZone,
+  locationName: initialCity.nameZh,
+  dayOfYear: initialNow.dayOfYear,
   solarHour: initialSolarHour,
-  meanSolarHour: solarToMeanHour(initialSolarHour, initialDayOfYear, initialYear),
+  meanSolarHour: solarToMeanHour(initialSolarHour, initialNow.dayOfYear, initialNow.year),
   cameraPreset: 'perspective',
   subjectMode: 'pavilion',
   showAnalemma: true,
@@ -58,6 +66,9 @@ const state: AppState = {
   playSpeed: 1,
   daytimeOnlyLoop: true,
 };
+
+// Guards silent background auto-detection so it never overwrites manual user selections
+let userHasInteracted = false;
 
 // Smooth preset transition targets (exponential ease-out)
 interface TweenTarget {
@@ -87,8 +98,40 @@ function setSolarTimeAndAnchor(solarHour: number): void {
   state.meanSolarHour = solarToMeanHour(state.solarHour, state.dayOfYear, state.year);
 }
 
+/** Applies a detected city together with its current real local date & time. */
+function applyCityAtCurrentTime(city: WorldCity, animateLat: boolean): void {
+  const tz = isValidTimeZone(city.timeZone) ? city.timeZone : getDefaultTimeZone();
+  const nowInfo = getDateTimeInTimeZone(tz, new Date());
+  const ast = localClockToSolarHour(
+    nowInfo.localHour,
+    city.lon,
+    nowInfo.dayOfYear,
+    nowInfo.year,
+    tz
+  );
+
+  tween.dayOfYear = null;
+  tween.solarHour = null;
+  state.playMode = 'idle';
+  state.locationName = city.nameZh;
+  state.longitude = city.lon;
+  state.timeZone = tz;
+  state.year = nowInfo.year;
+  state.dayOfYear = nowInfo.dayOfYear;
+  setSolarTimeAndAnchor(ast);
+
+  if (!animateLat || prefersReducedMotion()) {
+    state.latitude = city.lat;
+    tween.latitude = null;
+  } else {
+    tween.latitude = city.lat;
+  }
+  sync();
+}
+
 const ui = new HeliodonUI(appRoot, {
   onLatitudeInput(lat, snappedName) {
+    userHasInteracted = true;
     tween.latitude = null;
     state.latitude = lat;
     state.longitude = null;
@@ -97,6 +140,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onLatitudePreset(preset) {
+    userHasInteracted = true;
     state.longitude = null;
     state.timeZone = null;
     state.locationName = preset.name;
@@ -109,6 +153,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onCitySelect(city) {
+    userHasInteracted = true;
     state.locationName = city.nameZh;
     state.longitude = city.lon;
     state.timeZone = city.timeZone ?? null;
@@ -120,7 +165,26 @@ const ui = new HeliodonUI(appRoot, {
     }
     sync();
   },
+  async onLocateMe() {
+    userHasInteracted = true;
+    ui.setLocating(true);
+    try {
+      const gpsCity = await requestPreciseCurrentLocation();
+      applyCityAtCurrentTime(gpsCity, true);
+    } catch {
+      // If GPS is denied or unavailable, fall back cleanly to edge/IP city + current time
+      const ipCity = await detectInitialCity();
+      if (ipCity) {
+        applyCityAtCurrentTime(ipCity, true);
+      } else {
+        applyCityAtCurrentTime(findDefaultCityForTimeZone(getDefaultTimeZone()), true);
+      }
+    } finally {
+      ui.setLocating(false);
+    }
+  },
   onDayInput(day) {
+    userHasInteracted = true;
     tween.dayOfYear = null;
     tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
@@ -128,6 +192,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onDateSelect(year, month, day) {
+    userHasInteracted = true;
     tween.dayOfYear = null;
     tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
@@ -138,6 +203,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onSolarTermSelect(day) {
+    userHasInteracted = true;
     tween.solarHour = null;
     if (state.playMode === 'year') state.playMode = 'idle';
     if (prefersReducedMotion()) {
@@ -149,12 +215,14 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onHourInput(hour) {
+    userHasInteracted = true;
     tween.solarHour = null;
     if (state.playMode === 'day') state.playMode = 'idle';
     setSolarTimeAndAnchor(hour);
     sync();
   },
   onLocalHourInput(localHour) {
+    userHasInteracted = true;
     if (state.longitude === null || !isValidTimeZone(state.timeZone)) return;
     tween.solarHour = null;
     if (state.playMode === 'day') state.playMode = 'idle';
@@ -169,6 +237,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onJumpNoon() {
+    userHasInteracted = true;
     if (state.playMode === 'day') state.playMode = 'idle';
     if (prefersReducedMotion()) {
       setSolarTimeAndAnchor(12);
@@ -194,6 +263,7 @@ const ui = new HeliodonUI(appRoot, {
     sync();
   },
   onTogglePlay(mode) {
+    userHasInteracted = true;
     tween.dayOfYear = null;
     tween.solarHour = null;
     if (state.playMode === mode) {
@@ -248,25 +318,30 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space') {
     e.preventDefault();
+    userHasInteracted = true;
     state.playMode = state.playMode === 'idle' ? 'day' : 'idle';
     sync();
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
+    userHasInteracted = true;
     state.playMode = 'idle';
     setSolarTimeAndAnchor(state.solarHour + 0.25);
     sync();
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
+    userHasInteracted = true;
     state.playMode = 'idle';
     setSolarTimeAndAnchor(state.solarHour - 0.25);
     sync();
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
+    userHasInteracted = true;
     state.playMode = 'idle';
     setDateKeepingClock(normalizeDayOfYear(state.dayOfYear + 7, state.year));
     sync();
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
+    userHasInteracted = true;
     state.playMode = 'idle';
     setDateKeepingClock(normalizeDayOfYear(state.dayOfYear - 7, state.year));
     sync();
@@ -367,6 +442,12 @@ function tick(now: number): void {
   requestAnimationFrame(tick);
 }
 
-// Initial render
+// Initial synchronous render
 sync();
 requestAnimationFrame(tick);
+
+// Silent background edge/IP city refinement (no permission popup, never overrides user edits)
+void detectInitialCity().then((detected) => {
+  if (!detected || userHasInteracted) return;
+  applyCityAtCurrentTime(detected, false);
+});

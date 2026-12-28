@@ -117,14 +117,20 @@ class WheelColumn {
       const item = this.items[i];
       const delta = i - centerFloat;
       const absD = Math.abs(delta);
-      const clamped = Math.min(absD, 2.6);
-      const scale = 1 - clamped * 0.085;
-      const opacity = Math.max(0.16, 1 - clamped * 0.34);
-      const tiltDeg = Math.max(-44, Math.min(44, -delta * 18));
+      const isCentered = absD < 0.45;
+      item.classList.toggle('is-centered', isCentered);
 
-      item.style.transform = `perspective(260px) rotateX(${tiltDeg.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
-      item.style.opacity = opacity.toFixed(3);
-      item.classList.toggle('is-centered', absD < 0.45);
+      if (absD < 0.08) {
+        // Keep centered text completely untransformed for native crisp vector rendering
+        item.style.transform = '';
+        item.style.opacity = '1';
+      } else {
+        const clamped = Math.min(absD, 2.5);
+        const scale = 1 - clamped * 0.07;
+        const opacity = Math.max(0.18, 1 - clamped * 0.34);
+        item.style.transform = `scale(${scale.toFixed(3)})`;
+        item.style.opacity = opacity.toFixed(3);
+      }
     }
   }
 

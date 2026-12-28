@@ -15,7 +15,12 @@ import {
   type SolarPosition,
 } from '../solar/astronomy';
 import { getSolarTermDetents } from '../solar/presets';
-import { createCompassDialTexture, createDraftingSprite } from './dialTexture';
+import {
+  createCompassDialTexture,
+  createDraftingSprite,
+  type CompassDialHandle,
+  type DraftingSpriteHandle,
+} from './dialTexture';
 
 export type CameraPreset = 'perspective' | 'elevation' | 'plan';
 export type SubjectMode = 'pavilion' | 'gnomon';
@@ -138,10 +143,12 @@ export class HeliodonScene {
   private verticalDropLine!: THREE.Line;
   private rayArrowGroup = new THREE.Group();
 
-  // Persistent 3D sprites for live angle readouts
+  // Persistent 3D sprites for live angle readouts & static tags
   private altBadge = createDraftingSprite({ text: 'α 0.0°', accentColor: '#e04e26', scale: 0.009 });
   private azBadge = createDraftingSprite({ text: 'A 180.0°', accentColor: '#2374e1', scale: 0.0085 });
   private shadowBadge = createDraftingSprite({ text: '1.00×', accentColor: '#29466a', scale: 0.0082 });
+  private dialHandle!: CompassDialHandle;
+  private zenithTag!: DraftingSpriteHandle;
 
   // Atmospheric sky gradient dome uniforms (refracts gently through Liquid Glass panels)
   private skyUniforms = {
@@ -271,6 +278,28 @@ export class HeliodonScene {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
+    // Repaint all 3D canvas textures once web fonts finish loading so 3D labels match DOM typography
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (this.destroyed) return;
+        this.dialHandle.redraw();
+        this.zenithTag.redraw();
+        this.altBadge.redraw();
+        this.azBadge.redraw();
+        this.shadowBadge.redraw();
+        if (this.lastLatForSeason !== null && this.lastYearForSeason !== null) {
+          this.rebuildSeasonalGeometry(this.lastLatForSeason, this.lastYearForSeason);
+        }
+        if (
+          this.lastLatForDay !== null &&
+          this.lastDayForDay !== null &&
+          this.lastYearForDay !== null
+        ) {
+          this.rebuildCurrentDayGeometry(this.lastLatForDay, this.lastDayForDay, this.lastYearForDay);
+        }
+      });
+    }
+
     this.animate();
   }
 
@@ -317,14 +346,14 @@ export class HeliodonScene {
 
   private buildBaseInstrument(): void {
     // Matte ceramic circular compass & shadow-ratio plate
-    const dialTexture = createCompassDialTexture({
+    this.dialHandle = createCompassDialTexture({
       domeRadius: DOME_RADIUS,
       gnomonHeight: GNOMON_HEIGHT,
     });
 
     const dialGeo = new THREE.CircleGeometry(DOME_RADIUS + 0.42, 128);
     const dialMat = new THREE.MeshStandardMaterial({
-      map: dialTexture,
+      map: this.dialHandle.texture,
       roughness: 0.88,
       metalness: 0.02,
     });
@@ -435,13 +464,13 @@ export class HeliodonScene {
     });
     group.add(new THREE.LineSegments(zCrossGeo, zCrossMat));
 
-    const zenithTag = createDraftingSprite({
+    this.zenithTag = createDraftingSprite({
       text: '90°',
       accentColor: '#5c6f89',
       scale: 0.0074,
     });
-    zenithTag.sprite.position.set(0, DOME_RADIUS + 0.55, 0);
-    group.add(zenithTag.sprite);
+    this.zenithTag.sprite.position.set(0, DOME_RADIUS + 0.55, 0);
+    group.add(this.zenithTag.sprite);
 
     this.scene.add(group);
   }

@@ -326,6 +326,33 @@ function getZonedParts(date: Date, timeZone: string): ZonedCalendarParts {
   return { year, month, day, hour, minute, second };
 }
 
+export interface ZonedNowInfo {
+  year: number;
+  month: number;
+  day: number;
+  dayOfYear: number;
+  localHour: number;
+}
+
+/**
+ * Returns the current calendar date and clock hour (0..24) in `timeZone`.
+ */
+export function getDateTimeInTimeZone(
+  timeZone?: string | null,
+  date = new Date()
+): ZonedNowInfo {
+  const tz = isValidTimeZone(timeZone) ? timeZone : getDefaultTimeZone();
+  const p = getZonedParts(date, tz);
+  const hh = p.hour % 24;
+  return {
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    dayOfYear: monthDayToDayOfYear(p.month, p.day, p.year),
+    localHour: hh + p.minute / 60,
+  };
+}
+
 /**
  * Computes the exact IANA timezone UTC offset in minutes at a given UTC instant,
  * automatically respecting historical and seasonal DST rules.

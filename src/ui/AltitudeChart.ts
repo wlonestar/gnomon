@@ -123,8 +123,9 @@ export class AltitudeChart {
     });
 
     this.noonLabelEl = svgEl('text', {
-      'font-family': 'var(--font-mono)',
+      'font-family': 'var(--font-num)',
       'font-size': 10,
+      'font-weight': 500,
       fill: 'var(--ink-secondary)',
       'text-anchor': 'middle',
     });
@@ -181,7 +182,7 @@ export class AltitudeChart {
         x: left - 6,
         y: y + 3.5,
         'text-anchor': 'end',
-        'font-family': 'var(--font-mono)',
+        'font-family': 'var(--font-num)',
         'font-size': 9.5,
         fill: 'var(--ink-muted)',
       });
@@ -207,7 +208,7 @@ export class AltitudeChart {
         x,
         y: bottom + 14,
         'text-anchor': 'middle',
-        'font-family': 'var(--font-mono)',
+        'font-family': 'var(--font-num)',
         'font-size': 9.5,
         fill: 'var(--ink-muted)',
       });

@@ -1,27 +1,25 @@
 import * as THREE from 'three';
 
+const CANVAS_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+
 export interface CompassDialConfig {
   domeRadius: number;
   gnomonHeight: number;
 }
 
-/**
- * Generates a high-DPI optical-ceramic compass & shadow-ratio plate texture
- * calibrated for Apple Liquid Glass atmospheric daylight rendering.
- * UV convention for CircleGeometry rotated -PI/2 around X:
- *   top (-Y canvas) = North (-Z world), right (+X canvas) = East (+X world),
- *   bottom (+Y canvas) = South (+Z world), left (-X canvas) = West (-X world).
- */
-export function createCompassDialTexture(config: CompassDialConfig): THREE.CanvasTexture {
+export interface CompassDialHandle {
+  texture: THREE.CanvasTexture;
+  redraw: () => void;
+}
+
+function paintCompassDialCanvas(canvas: HTMLCanvasElement, config: CompassDialConfig): void {
   const size = 2048;
   const half = size / 2;
-  const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Failed to create 2D canvas context for compass dial');
-  }
+  if (!ctx) return;
 
   const pxPerUnit = (size * 0.48) / config.domeRadius;
   const outerR = config.domeRadius * pxPerUnit;
@@ -81,7 +79,7 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     const lx = half + (r + 8) * Math.sin(labelAngle);
     const ly = half - (r + 8) * Math.cos(labelAngle);
     ctx.fillStyle = 'rgba(54, 70, 96, 0.62)';
-    ctx.font = '500 22px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = `500 22px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(`L/H=${ratio.toFixed(1)}`, lx + 4, ly);
   }
 
@@ -143,7 +141,7 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
       ctx.translate(tx, ty);
       ctx.rotate(rad);
       ctx.fillStyle = 'rgba(42, 58, 82, 0.72)';
-      ctx.font = '500 26px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `500 26px ${CANVAS_FONT_FAMILY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${deg}°`, 0, 0);
@@ -172,13 +170,13 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
     ctx.fill();
 
     ctx.fillStyle = item.accent ? '#df4b1e' : '#1b2638';
-    ctx.font = '600 42px -apple-system, "PingFang SC", "Noto Sans SC", sans-serif';
+    ctx.font = `600 42px ${CANVAS_FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(item.zh, lx, ly - 10);
 
     ctx.fillStyle = item.accent ? 'rgba(223, 75, 30, 0.85)' : 'rgba(54, 70, 96, 0.72)';
-    ctx.font = '600 20px "SF Mono", "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = `600 20px ${CANVAS_FONT_FAMILY}`;
     ctx.fillText(item.en, lx, ly + 26);
     ctx.restore();
   }
@@ -203,12 +201,28 @@ export function createCompassDialTexture(config: CompassDialConfig): THREE.Canva
   ctx.moveTo(half, half - 24);
   ctx.lineTo(half, half + 24);
   ctx.stroke();
+}
+
+/**
+ * Generates a high-DPI optical-ceramic compass & shadow-ratio plate texture
+ * with a `redraw()` method so it can repaint cleanly once web fonts finish loading.
+ */
+export function createCompassDialTexture(config: CompassDialConfig): CompassDialHandle {
+  const canvas = document.createElement('canvas');
+  paintCompassDialCanvas(canvas, config);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   texture.needsUpdate = true;
-  return texture;
+
+  return {
+    texture,
+    redraw() {
+      paintCompassDialCanvas(canvas, config);
+      texture.needsUpdate = true;
+    },
+  };
 }
 
 export interface LabelSpriteOptions {
@@ -221,11 +235,11 @@ export interface LabelSpriteOptions {
 }
 
 /**
- * Draws a visionOS / iOS 26 spatial Liquid Glass pill onto a fixed-resolution canvas
+ * Draws a crisp HiDPI spatial Liquid Glass pill onto a fixed-resolution canvas
  * so dynamic text updates cleanly at 60fps with zero WebGL texture reallocation.
  */
-const TAG_CANVAS_W = 420;
-const TAG_CANVAS_H = 88;
+const TAG_CANVAS_W = 512;
+const TAG_CANVAS_H = 108;
 
 function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOptions): void {
   canvas.width = TAG_CANVAS_W;
@@ -237,16 +251,16 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
     text,
     accentColor = '#df4b1e',
     textColor = '#182232',
-    bgColor = 'rgba(255, 255, 255, 0.84)',
+    bgColor = 'rgba(255, 255, 255, 0.86)',
     borderColor = 'rgba(255, 255, 255, 0.96)',
   } = options;
 
   ctx.clearRect(0, 0, TAG_CANVAS_W, TAG_CANVAS_H);
 
-  ctx.font = '600 29px "SF Mono", "JetBrains Mono", "PingFang SC", "Noto Sans SC", monospace';
+  ctx.font = `600 35px ${CANVAS_FONT_FAMILY}`;
   const textWidth = ctx.measureText(text).width;
-  const pillW = Math.min(TAG_CANVAS_W - 18, Math.max(132, Math.ceil(textWidth + 68)));
-  const pillH = 60;
+  const pillW = Math.min(TAG_CANVAS_W - 22, Math.max(156, Math.ceil(textWidth + 80)));
+  const pillH = 72;
   const pillR = pillH / 2;
   const x0 = Math.round((TAG_CANVAS_W - pillW) / 2);
   const y0 = Math.round((TAG_CANVAS_H - pillH) / 2);
@@ -254,8 +268,8 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
   // Soft spatial drop shadow under frosted glass capsule
   ctx.save();
   ctx.shadowColor = 'rgba(24, 42, 72, 0.16)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 4;
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 5;
   ctx.beginPath();
   ctx.roundRect(x0, y0, pillW, pillH, pillR);
   ctx.fillStyle = bgColor;
@@ -264,7 +278,7 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
 
   // Subtle top-specular gradient inside the capsule
   const sheen = ctx.createLinearGradient(0, y0, 0, y0 + pillH);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.56)');
   sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.08)');
   sheen.addColorStop(1, 'rgba(218, 232, 248, 0.22)');
   ctx.beginPath();
@@ -274,27 +288,28 @@ function paintTagOnFixedCanvas(canvas: HTMLCanvasElement, options: LabelSpriteOp
 
   // Luminous specular glass rim
   ctx.beginPath();
-  ctx.roundRect(x0 + 1, y0 + 1, pillW - 2, pillH - 2, pillR - 1);
+  ctx.roundRect(x0 + 1.5, y0 + 1.5, pillW - 3, pillH - 3, pillR - 1.5);
   ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.8;
   ctx.stroke();
 
   // Semantic dot accent
   ctx.beginPath();
-  ctx.arc(x0 + 26, TAG_CANVAS_H / 2, 6.5, 0, Math.PI * 2);
+  ctx.arc(x0 + 31, TAG_CANVAS_H / 2, 7.5, 0, Math.PI * 2);
   ctx.fillStyle = accentColor;
   ctx.fill();
 
-  // Crisp tabular label
+  // Crisp unified label
   ctx.fillStyle = textColor;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, x0 + 42, TAG_CANVAS_H / 2 + 1);
+  ctx.fillText(text, x0 + 50, TAG_CANVAS_H / 2 + 1);
 }
 
 export interface DraftingSpriteHandle {
   sprite: THREE.Sprite;
   update: (next: Partial<LabelSpriteOptions>) => void;
+  redraw: () => void;
   dispose: () => void;
 }
 
@@ -319,9 +334,15 @@ export function createDraftingSprite(options: LabelSpriteOptions): DraftingSprit
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(material);
-  const scaleFactor = options.scale ?? 0.0095;
+  // Keep physical world size identical to previous 420x88 sprites while increasing pixel density
+  const scaleFactor = (options.scale ?? 0.0095) * (420 / TAG_CANVAS_W);
   sprite.scale.set(TAG_CANVAS_W * scaleFactor, TAG_CANVAS_H * scaleFactor, 1);
   sprite.renderOrder = 20;
+
+  const redraw = () => {
+    paintTagOnFixedCanvas(canvas, current);
+    texture.needsUpdate = true;
+  };
 
   const update = (next: Partial<LabelSpriteOptions>) => {
     current = { ...current, ...next };
@@ -330,7 +351,7 @@ export function createDraftingSprite(options: LabelSpriteOptions): DraftingSprit
     lastRenderedKey = key;
     paintTagOnFixedCanvas(canvas, current);
     texture.needsUpdate = true;
-    const sf = current.scale ?? 0.0095;
+    const sf = (current.scale ?? 0.0095) * (420 / TAG_CANVAS_W);
     sprite.scale.set(TAG_CANVAS_W * sf, TAG_CANVAS_H * sf, 1);
   };
 
@@ -339,5 +360,5 @@ export function createDraftingSprite(options: LabelSpriteOptions): DraftingSprit
     material.dispose();
   };
 
-  return { sprite, update, dispose };
+  return { sprite, update, redraw, dispose };
 }

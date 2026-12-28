@@ -58,6 +58,7 @@ export interface UIHandlers {
   onLatitudeInput: (lat: number, snappedName: string | null) => void;
   onLatitudePreset: (preset: LatitudeDetent) => void;
   onCitySelect: (city: WorldCity) => void;
+  onLocateMe: () => void;
   onDayInput: (day: number) => void;
   onDateSelect: (year: number, month: number, day: number) => void;
   onSolarTermSelect: (day: number) => void;
@@ -142,11 +143,12 @@ export class HeliodonUI {
   private dayDetentLabels: Map<string, HTMLButtonElement> = new Map();
   private noonNotchEl!: HTMLElement;
 
-  // Desktop inline combobox + Mobile top-pinned search sheet
+  // Desktop inline combobox + Mobile top-pinned search sheet + GPS locate trigger
   private cityComboboxEl: HTMLElement;
   private cityInput: HTMLInputElement;
   private cityClearBtn: HTMLButtonElement;
   private cityListbox: HTMLElement;
+  private cityLocateBtn: HTMLButtonElement;
   private mobileTriggerBtn: HTMLButtonElement;
   private citySheetEl: HTMLElement;
   private sheetInput: HTMLInputElement;
@@ -287,44 +289,63 @@ export class HeliodonUI {
             </div>
 
             <div class="city-combobox" data-city-combobox>
-              <button
-                type="button"
-                class="city-trigger-mobile"
-                data-city-mobile-trigger
-                aria-haspopup="dialog"
-              >
-                <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
-                  <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                </svg>
-                <span>搜索全球城市</span>
-              </button>
-
-              <div class="city-input-wrap city-desktop-only">
-                <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
-                  <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-                </svg>
-                <input
-                  type="text"
-                  class="city-input"
-                  data-city-input
-                  role="combobox"
-                  aria-label="搜索全球城市"
-                  aria-autocomplete="list"
-                  aria-expanded="false"
-                  aria-controls="city-listbox"
-                  placeholder="搜索全球城市"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
+              <div class="city-search-row">
                 <button
                   type="button"
-                  class="city-clear-btn"
-                  data-city-clear
-                  aria-label="清空搜索"
-                  hidden
-                >×</button>
+                  class="city-trigger-mobile"
+                  data-city-mobile-trigger
+                  aria-haspopup="dialog"
+                >
+                  <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <span>搜索全球城市</span>
+                </button>
+
+                <div class="city-input-wrap city-desktop-only">
+                  <svg class="city-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <input
+                    type="text"
+                    class="city-input"
+                    data-city-input
+                    role="combobox"
+                    aria-label="搜索全球城市"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="city-listbox"
+                    placeholder="搜索全球城市"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button
+                    type="button"
+                    class="city-clear-btn"
+                    data-city-clear
+                    aria-label="清空搜索"
+                    hidden
+                  >×</button>
+                </div>
+
+                <button
+                  type="button"
+                  class="city-locate-btn"
+                  data-city-locate
+                  aria-label="定位当前城市与时间"
+                  title="定位当前城市与时间"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path
+                      d="M13.6 2.4L2.3 7.2L7.3 8.7L8.8 13.7L13.6 2.4Z"
+                      stroke="currentColor"
+                      stroke-width="1.45"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
               </div>
               <div
                 id="city-listbox"
@@ -570,6 +591,7 @@ export class HeliodonUI {
     this.cityInput = q<HTMLInputElement>('[data-city-input]');
     this.cityClearBtn = q<HTMLButtonElement>('[data-city-clear]');
     this.cityListbox = q('[data-city-listbox]');
+    this.cityLocateBtn = q<HTMLButtonElement>('[data-city-locate]');
     this.mobileTriggerBtn = q<HTMLButtonElement>('[data-city-mobile-trigger]');
     this.citySheetEl = q('[data-city-sheet]');
     this.sheetInput = q<HTMLInputElement>('[data-sheet-input]');
@@ -898,6 +920,11 @@ export class HeliodonUI {
       true
     );
 
+    this.cityLocateBtn.addEventListener('click', () => {
+      this.closeCityList();
+      this.handlers.onLocateMe();
+    });
+
     // 2. Mobile dedicated top-pinned search sheet (zero scroll fighting, list always visible on first tap)
     this.mobileTriggerBtn.addEventListener('click', () => {
       this.openMobileSheet();
@@ -1110,6 +1137,11 @@ export class HeliodonUI {
       loading.textContent = '检索更多城市...';
       container.appendChild(loading);
     }
+  }
+
+  public setLocating(locating: boolean): void {
+    this.cityLocateBtn.disabled = locating;
+    this.cityLocateBtn.classList.toggle('is-locating', locating);
   }
 
   public render(state: AppState, pos: SolarPosition): void {

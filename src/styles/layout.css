@@ -14,6 +14,8 @@ body {
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.45;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   touch-action: manipulation;
@@ -108,7 +110,7 @@ body {
 
 .plate-subtitle {
   margin: 3px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -324,7 +326,7 @@ body {
 }
 
 .section-value {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 12.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -391,7 +393,7 @@ body {
 }
 
 .hero-number {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.028em;
@@ -439,7 +441,7 @@ body {
 }
 
 .telemetry-val {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -509,7 +511,7 @@ body {
   background: var(--glass-well);
   box-shadow: var(--shadow-glass-well);
   color: var(--ink-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -700,7 +702,7 @@ body {
   background: transparent;
   height: 30px;
   border-radius: var(--radius-pill);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -823,7 +825,7 @@ body {
   border-radius: var(--radius-input);
   background: var(--glass-well);
   box-shadow: var(--shadow-glass-well);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -952,7 +954,7 @@ body {
 }
 
 .wheel-sub {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 10.5px;
   color: var(--ink-muted);
 }
@@ -1019,7 +1021,7 @@ body {
 .wheel-colon {
   position: relative;
   z-index: 2;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 15px;
   font-weight: 600;
   color: var(--ink-primary);
@@ -1082,7 +1084,7 @@ body {
   justify-content: center;
   scroll-snap-align: center;
   scroll-snap-stop: normal;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 16px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -1090,7 +1092,6 @@ body {
   cursor: pointer;
   padding: 0;
   margin: 0;
-  will-change: transform, opacity;
 }
 
 .wheel-item.is-centered {
@@ -1123,7 +1124,7 @@ body {
 }
 
 .local-clock-shift {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 10px;
   font-weight: 600;
   color: var(--accent-sun-ink);
@@ -1134,7 +1135,7 @@ body {
 }
 
 .local-clock-offset {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 10.5px;
   color: var(--ink-muted);
   min-width: 44px;
@@ -1388,16 +1389,22 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
 .scale-ticks {
   display: flex;
   justify-content: space-between;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 10px;
   color: var(--ink-muted);
   margin-top: 1px;
 }
 
-/* Searchable global city combobox (Liquid Glass capsule well + frosted dropdown) */
+/* Searchable global city combobox (Liquid Glass capsule well + locate pill + frosted dropdown) */
 .city-combobox {
   position: relative;
   margin-top: 8px;
+}
+
+.city-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .city-trigger-mobile {
@@ -1406,8 +1413,65 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
 
 .city-input-wrap {
   position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
+}
+
+.city-locate-btn {
+  appearance: none;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--glass-well);
+  box-shadow: var(--shadow-glass-well);
+  color: var(--accent-sky);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition-property: background-color, box-shadow, transform, opacity;
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.city-locate-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.city-locate-btn:active {
+  transform: scale(0.94);
+}
+
+.city-locate-btn:focus-visible {
+  outline: 2px solid var(--accent-sky);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .city-locate-btn:hover:not(:disabled) {
+    background: var(--glass-pill-active);
+    box-shadow: var(--shadow-glass-active);
+  }
+}
+
+.city-locate-btn.is-locating {
+  cursor: wait;
+  animation: locate-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes locate-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .city-search-icon {
@@ -1551,7 +1615,7 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
 }
 
 .city-option-lat {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
@@ -1715,7 +1779,7 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-size: 11px;
   font-weight: 500;
   padding: 4px 7px;
@@ -1878,7 +1942,8 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
   .city-trigger-mobile {
     position: relative;
     appearance: none;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     min-height: 40px;
     padding: 8px 14px 8px 34px;
     border: 0;
@@ -1895,6 +1960,16 @@ input[type='range'].draft-range.is-snapped::-moz-range-thumb {
     transition-property: background-color, transform;
     transition-duration: 130ms;
     transition-timing-function: var(--ease-out);
+  }
+
+  .city-locate-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .city-locate-btn svg {
+    width: 16px;
+    height: 16px;
   }
 
   .city-trigger-mobile:active {

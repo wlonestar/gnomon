@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isValidTimeZone } from './astronomy';
+import { getDateTimeInTimeZone, isValidTimeZone } from './astronomy';
 import { FEATURED_CITIES, searchLocalCities, WORLD_CITIES } from './cities';
+import { findDefaultCityForTimeZone, matchCityByCoordinates } from './geolocation';
 import {
   DAY_SNAP_RADIUS_DAYS,
   getSolarTermDetents,
@@ -109,5 +110,38 @@ describe('canonical latitudes and world city search', () => {
       expect(city.lon).toBeLessThanOrEqual(180);
       expect(isValidTimeZone(city.timeZone)).toBe(true);
     }
+  });
+
+  it('resolves timezone fallback cities, coordinate matching, and zoned current time', () => {
+    expect(findDefaultCityForTimeZone('Asia/Shanghai').nameZh).toBe('北京');
+    expect(findDefaultCityForTimeZone('Asia/Tokyo').nameZh).toBe('东京');
+    expect(findDefaultCityForTimeZone('America/New_York').nameZh).toBe('纽约');
+    expect(findDefaultCityForTimeZone('Europe/London').nameZh).toBe('伦敦');
+    expect(findDefaultCityForTimeZone('Australia/Sydney').nameZh).toBe('悉尼');
+
+    const nj = matchCityByCoordinates(32.06, 118.8, 'Nanjing', 'CN', 'Asia/Shanghai');
+    expect(nj.nameZh).toBe('南京');
+    expect(nj.timeZone).toBe('Asia/Shanghai');
+
+    const nearSh = matchCityByCoordinates(31.22, 121.48, undefined, undefined, 'Asia/Shanghai');
+    expect(nearSh.nameZh).toBe('上海');
+
+    const remote = matchCityByCoordinates(40.12, -105.25, 'Boulder', 'US', 'America/Denver');
+    expect(remote.nameZh).toBe('Boulder');
+    expect(remote.lat).toBe(40.12);
+    expect(remote.timeZone).toBe('America/Denver');
+
+    // Fixed UTC instant 2026-12-28T04:45:00Z -> 12:45 in Asia/Shanghai, 23:45 Dec 27 in America/New_York
+    const refUtc = new Date('2026-12-28T04:45:00Z');
+    const bjNow = getDateTimeInTimeZone('Asia/Shanghai', refUtc);
+    expect(bjNow.year).toBe(2026);
+    expect(bjNow.month).toBe(12);
+    expect(bjNow.day).toBe(28);
+    expect(bjNow.localHour).toBeCloseTo(12.75, 4);
+
+    const nyNow = getDateTimeInTimeZone('America/New_York', refUtc);
+    expect(nyNow.month).toBe(12);
+    expect(nyNow.day).toBe(27);
+    expect(nyNow.localHour).toBeCloseTo(23.75, 4);
   });
 });

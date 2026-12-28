@@ -91,13 +91,18 @@ class BoundedWheelColumn {
       const item = this.items[i];
       const delta = i - center;
       const absD = Math.abs(delta);
-      const clamped = Math.min(absD, 2.6);
-      const scale = 1 - clamped * 0.08;
-      const opacity = Math.max(0.16, 1 - clamped * 0.34);
-      const tilt = Math.max(-42, Math.min(42, -delta * 17));
-      item.style.transform = `perspective(260px) rotateX(${tilt.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
-      item.style.opacity = opacity.toFixed(3);
       item.classList.toggle('is-centered', absD < 0.45);
+
+      if (absD < 0.08) {
+        item.style.transform = '';
+        item.style.opacity = '1';
+      } else {
+        const clamped = Math.min(absD, 2.5);
+        const scale = 1 - clamped * 0.065;
+        const opacity = Math.max(0.18, 1 - clamped * 0.34);
+        item.style.transform = `scale(${scale.toFixed(3)})`;
+        item.style.opacity = opacity.toFixed(3);
+      }
     }
   }
 
